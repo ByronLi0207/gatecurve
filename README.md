@@ -4,9 +4,11 @@
 
 ![Gatecurve report for the synthetic release pipeline. A 2x speedup of three targeted jobs reduces the modeled duration from 350 s to 228 s. The curve changes critical path three times and levels off at 200 s.](docs/gatecurve-report.png)
 
+[Download the offline reports ZIP](docs/gatecurve-offline-reports.zip?raw=true) and open either report locally.
+
 In the bundled release pipeline, doubling the speed of three jobs saves **122 seconds**. Beyond **5×**, speeding them up further saves nothing because the security scan sets the finish time. Gatecurve calculates every switch between these regimes, shows which jobs set the finish time, and exports a certificate you can check separately.
 
-On a public Black CI run, the model found that a 278-second Windows ARM test stops setting the finish time at about **1.54×**. At that point the Windows x64 test becomes a bottleneck and the modeled pipeline reaches **193 seconds**. [Replay Black's CI run](#replay-blacks-ci-run)
+On a public Black CI run, the model found that a 278-second Windows ARM test stops setting the finish time at about **1.54×**. At that point the `windows-latest` test becomes a bottleneck and the modeled pipeline reaches **193 seconds**. [Replay Black's CI run](#replay-blacks-ci-run)
 
 ## Run the demo
 
@@ -16,20 +18,12 @@ From a checkout with Python 3.9 or newer:
 python -m gatecurve demo
 ```
 
-Open `build/demo/report.html`. The report opens at **2×**. Move the slider or click an exact fraction to inspect the critical path at that point. The same command writes `workflow.json` and `certificate.json`. The nine jobs and their timings are synthetic. The screenshot above was captured from the generated report.
+Open `build/demo/report.html`. The report opens at **2×**. Move the slider or click an exact fraction to inspect the critical path at that point. The command prints the report, workflow, and certificate paths from one pinned snapshot. The nine jobs and their timings are synthetic. The screenshot above was captured from the generated report.
 
-```text
-Modeled baseline 350 s  |  Zero-time limit 200 s
-4 path segments  |  3 interior switches
-Report       build/demo/report.html
-Certificate  build/demo/certificate.json
-Current      build/demo/current.json
-```
-
-Verify the bundled demo certificate and run the tests from the checkout.
+Verify the current demo through `current.json`. This reads the workflow and certificate from the same snapshot.
 
 ```sh
-python -m gatecurve verify build/demo/workflow.json build/demo/certificate.json
+python -m gatecurve verify --output-dir build/demo
 ```
 
 For the test suite, install the test extra in a virtual environment and run `python -m pytest -q`. [Test setup](CONTRIBUTING.md)
@@ -49,7 +43,7 @@ The commands also work as `python -m gatecurve`. The demo and the generated repo
 
 ## Analyze your own pipeline
 
-Create a JSON file with each job's baseline duration in whole milliseconds, its direct prerequisites, and whether it should be accelerated.
+Save the following example as `workflow.json`. Each job specifies its baseline duration in whole milliseconds, its direct prerequisites, and whether it should be accelerated.
 
 ```json
 {
@@ -64,21 +58,21 @@ Create a JSON file with each job's baseline duration in whole milliseconds, its 
 
 ```sh
 gatecurve analyze workflow.json --output-dir build/report --title "Release pipeline"
-gatecurve verify workflow.json build/report/certificate.json
+gatecurve verify --output-dir build/report
 ```
 
 Omitted `needs` and `target` default to `[]` and `false`. The positive-width regimes cover exactly `[0, 1]` in retained duration. Here `1` keeps the original timing, `1/2` doubles speed, and `0` models the zero-time limit. Each region reports a witness job path, its unscaled and targeted durations, and exact rational interval bounds. At a switch the adjacent witnesses tie. A shared output directory also has a `current.json` pointer. Read it once to use the report, workflow, and certificate from one snapshot while another run writes to the directory. [Read a published snapshot](docs/method.md#read-a-published-snapshot)
 
 ### Replay Black's CI run
 
-This example uses public GitHub Actions timing facts from one successful run of Black. Its expanded dependency plan links the 23 test matrix jobs to coverage. Four other jobs finish independently. [Recorded timing facts, plan, and sources](examples/real-actions/README.md)
+This example uses public GitHub Actions timing facts from one successful run of Black. Imports require successful jobs, unique display names, and a one-to-one match with the plan. Black's expanded plan links the 23 test matrix jobs to coverage. Four other jobs finish independently. [Recorded timing facts, plan, and sources](examples/real-actions/README.md)
 
 ```sh
 python -m gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json \
-  --output build/black-workflow.json
+  --output build/black-workflow.json --provenance-output build/black-provenance.json
 python -m gatecurve analyze build/black-workflow.json --output-dir build/black \
-  --title "Black CI on Windows ARM"
-python -m gatecurve verify build/black-workflow.json build/black/certificate.json
+  --provenance build/black-provenance.json --title "Black CI on Windows ARM"
+python -m gatecurve verify --output-dir build/black
 ```
 
 | Reading | Duration |
@@ -87,7 +81,7 @@ python -m gatecurve verify build/black-workflow.json build/black/certificate.jso
 | Modeled baseline in the declared dependency graph | 291 s |
 | Modeled duration at and beyond a 139/90× speedup of Windows ARM Python 3.11 | 193 s |
 
-The model suggests capping work on that one matrix job once it saves 98 seconds. Any further reduction in the modeled pipeline would also require work on another job. The archive records one run, and these savings come from a timing intervention in the model. [Standalone Black report](examples/real-actions/report.html)
+The model suggests capping work on that one matrix job once it saves 98 seconds. Any further reduction in the modeled pipeline would also require work on another job. The archive records one run, and these savings come from a timing intervention in the model. [Black HTML source to download and open locally](examples/real-actions/report.html?raw=true)
 
 ### Build the offline report archive
 
@@ -101,7 +95,13 @@ Extract `build/release/gatecurve-offline-reports.zip` and open `black/report.htm
 
 ### Use your own archived Actions timings
 
-Supply a JSON plan that maps exact Actions display names to job IDs and dependencies. Archive one run attempt and include all its response pages. An optional capture envelope records the run and attempt IDs for consistency checks against available row metadata. Gatecurve checks job counts, unique identities and that declared prerequisites finish before their dependents start. Job durations use runner start and completion times. [Capture and matrix mapping](docs/actions.md)
+Archive all response pages from one successful attempt with unique display names. Draft the plan from that archive.
+
+```sh
+gatecurve draft-actions-plan capture.json --output plan.json
+```
+
+Fill in `needs` and `target` in the draft before importing. Use the dependency plan from the workflow at the recorded commit. An optional capture envelope records the run and attempt IDs for consistency checks against available row metadata. Gatecurve checks job counts, unique identities and that declared prerequisites finish before their dependents start. Job durations use runner start and completion times. [Capture and matrix mapping](docs/actions.md)
 
 ## How it works
 

@@ -3,8 +3,12 @@
 import argparse
 import os
 import re
+import stat
 import subprocess
+import sys
+from io import BytesIO
 from pathlib import Path
+from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 CJK = re.compile(
@@ -35,6 +39,13 @@ CREDENTIAL = re.compile(
     r")(?![A-Za-z0-9_-])"
 )
 SCREENSHOT = "docs/gatecurve-report.png"
+RELEASE_ARCHIVE = "docs/gatecurve-offline-reports.zip"
+ZIP_LIMIT = 2 * 1024 * 1024
+ZIP_MEMBERS = {"LICENSE", "README.txt"} | {
+    f"{folder}/{name}"
+    for folder in ("black", "demo")
+    for name in ("workflow.json", "certificate.json", "report.html")
+}
 DEVELOPMENT_NOTE = (
     "## Development note\n\n"
     "This project was developed with AI coding assistants under the author's direction; "
@@ -47,7 +58,7 @@ REQUIRED = {
 
 
 def git(*args, input=None):
-    return subprocess.check_output(["git", *args], cwd=ROOT, input=input)
+    return subprocess.check_output(["git", *args], cwd=ROOT, input=input, stderr=subprocess.PIPE)
 
 
 def check_png(data):
@@ -65,9 +76,34 @@ def check_png(data):
     return "incomplete PNG image"
 
 
-def findings(text, private_terms, *, commit_metadata=False):
+def plain_zip_layout(data, entries):
+    """Check local headers too, including fields absent from the central directory."""
+    offset = 0
+    for entry in sorted(entries, key=lambda item: item.header_offset):
+        header = data[offset:offset + 30]
+        mode = stat.S_IFMT(entry.external_attr >> 16)
+        if (
+            entry.header_offset != offset or len(header) != 30
+            or header[:4] != b"PK\x03\x04" or header[6:8] != b"\0\0"
+            or header[28:30] != b"\0\0" or entry.flag_bits
+            or entry.compress_type != ZIP_STORED or entry.file_size != entry.compress_size
+            or mode not in {0, stat.S_IFREG}
+        ):
+            return False
+        offset += 30 + int.from_bytes(header[26:28], "little") + entry.file_size
+    footer = data[-22:]
+    directory_size = int.from_bytes(footer[12:16], "little")
+    return (
+        footer[:4] == b"PK\x05\x06" and footer[4:8] == b"\0" * 4
+        and footer[-2:] == b"\0\0"
+        and offset == int.from_bytes(footer[16:20], "little")
+        and offset + directory_size + 22 == len(data)
+    )
+
+
+def findings(text, private_terms, *, git_metadata=False):
     emails = EMAIL.findall(text)
-    if commit_metadata:
+    if git_metadata:
         allowed_email = "noreply" + "@" + "example.com"
         emails = [address for address in emails if address != allowed_email]
     folded = text.casefold()
@@ -84,7 +120,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--history", action="store_true",
-        help="also scan unique reachable file blobs and commit metadata",
+        help="also scan reachable file blobs, historical filenames, commits, and annotated tags",
     )
     options = parser.parse_args()
     filenames = set(git("ls-files", "--cached", "--others", "--exclude-standard", "-z").decode().split("\0"))
@@ -106,6 +142,38 @@ def main():
     def scan_binary(label, data):
         record(label, {"credential patterns": len(CREDENTIAL.findall(data.decode("latin-1")))})
 
+    def scan_zip(label, data):
+        if len(data) > ZIP_LIMIT:
+            errors.append(f"{label}: ZIP exceeds the 2 MiB scan limit")
+            return
+        try:
+            with ZipFile(BytesIO(data)) as archive:
+                entries = archive.infolist()
+                names = [entry.orig_filename for entry in entries]
+                for name in names:
+                    record(f"{label}: ZIP member name", findings(name, private_terms))
+                if len(names) != len(ZIP_MEMBERS) or set(names) != ZIP_MEMBERS:
+                    errors.append(f"{label}: unexpected or duplicate ZIP members")
+                    return
+                if archive.comment or any(entry.comment or entry.extra for entry in entries):
+                    errors.append(f"{label}: unexpected ZIP metadata")
+                    return
+                if not plain_zip_layout(data, entries):
+                    errors.append(f"{label}: unexpected ZIP metadata or layout")
+                    return
+                for entry in entries:
+                    member = archive.read(entry)
+                    member_label = f"{label}: ZIP member {entry.filename}"
+                    try:
+                        text = member.decode("utf-8")
+                    except UnicodeDecodeError:
+                        errors.append(f"{member_label}: expected UTF-8 text")
+                        scan_binary(member_label, member)
+                    else:
+                        record(member_label, findings(text, private_terms))
+        except (BadZipFile, OSError, RuntimeError, UnicodeError, ValueError):
+            errors.append(f"{label}: invalid ZIP archive")
+
     for name in sorted(filenames):
         path = ROOT / name
         name_findings = findings(name, private_terms)
@@ -115,7 +183,15 @@ def main():
             errors.append(f"{label}: expected a regular file")
             continue
 
-        data = path.read_bytes()
+        try:
+            with path.open("rb") as stream:
+                data = stream.read(ZIP_LIMIT + 1 if name == RELEASE_ARCHIVE else -1)
+        except OSError:
+            errors.append(f"{label}: could not read file")
+            continue
+        if name == RELEASE_ARCHIVE:
+            scan_zip(label, data)
+            continue
         if name == SCREENSHOT:
             issue = check_png(data)
             if issue:
@@ -139,12 +215,49 @@ def main():
         else:
             objects = git("rev-list", "--all", "--objects", "--no-object-names")
             kinds = git("cat-file", "--batch-check=%(objectname) %(objecttype)", input=objects)
-            blobs = [line.split()[0] for line in kinds.decode("ascii").splitlines()
-                     if line.endswith(" blob")]
+            objects_by_kind = {}
+            for oid, kind in (line.split() for line in kinds.decode("ascii").splitlines()):
+                objects_by_kind.setdefault(kind, []).append(oid)
+            blobs = objects_by_kind.get("blob", [])
+            tags = objects_by_kind.get("tag", [])
+
+            trees = set(git("log", "--all", "--format=%T").decode("ascii").splitlines())
+            refs = git("for-each-ref", "--format=%(objectname) %(objecttype)").decode("ascii")
+            trees.update(oid for oid, kind in map(str.split, refs.splitlines()) if kind == "tree")
+            for oid in tags:
+                label = f"git annotated tag {oid}"
+                tag = git("cat-file", "tag", oid).decode("utf-8", errors="replace")
+                record(label, findings(tag, private_terms, git_metadata=True))
+                target, target_type = tag.splitlines()[:2]
+                if target_type == "type tree":
+                    trees.add(target.removeprefix("object "))
+
+            historical_names = set()
+            archive_blobs = set()
+            for tree in sorted(trees):
+                entries = git("ls-tree", "-r", "-z", tree).split(b"\0")
+                for entry in filter(None, entries):
+                    header, path = entry.split(b"\t", 1)
+                    historical_names.add(path)
+                    if path == RELEASE_ARCHIVE.encode("ascii"):
+                        archive_blobs.add(header.split()[-1].decode("ascii"))
+            for path in sorted(historical_names):
+                try:
+                    name = path.decode("utf-8")
+                except UnicodeDecodeError:
+                    errors.append("git historical filename: expected UTF-8")
+                    name = path.decode("utf-8", errors="replace")
+                record("git historical filename [redacted]", findings(name, private_terms))
+
             for oid in blobs:
                 label = f"git blob {oid}"
+                if oid in archive_blobs and int(git("cat-file", "-s", oid)) > ZIP_LIMIT:
+                    errors.append(f"{label}: ZIP exceeds the 2 MiB scan limit")
+                    continue
                 data = git("cat-file", "blob", oid)
-                if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                if oid in archive_blobs or data.startswith(b"PK\x03\x04"):
+                    scan_zip(label, data)
+                elif data.startswith(b"\x89PNG\r\n\x1a\n"):
                     issue = check_png(data)
                     if issue:
                         errors.append(f"{label}: {issue}")
@@ -159,8 +272,11 @@ def main():
             history = git("log", "--all", "--format=%an%n%ae%n%cn%n%ce%n%B").decode(
                 "utf-8", errors="replace",
             )
-            record("git commit metadata", findings(history, private_terms, commit_metadata=True))
-            summary += f", {len(blobs)} unique reachable file blobs, and commit metadata"
+            record("git commit metadata", findings(history, private_terms, git_metadata=True))
+            summary += (
+                f", {len(blobs)} unique reachable file blobs, {len(historical_names)} historical "
+                f"filenames, {len(tags)} annotated tags, and commit metadata"
+            )
 
     print(summary)
     for category, count in counts.items():
@@ -171,4 +287,8 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except subprocess.CalledProcessError as exc:
+        print(f"ERROR: git {exc.cmd[1]} failed during release scan", file=sys.stderr)
+        raise SystemExit(1) from None

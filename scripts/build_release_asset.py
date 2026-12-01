@@ -7,7 +7,7 @@ import sys
 from tempfile import NamedTemporaryFile
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
-from gatecurve.actions import import_actions
+from gatecurve.actions import import_actions_with_provenance
 from gatecurve.core import Workflow, sweep
 from gatecurve.demo import demo_workflow
 from gatecurve.formats import certificate_data, json_text, read_json, verify_certificate, workflow_data
@@ -35,12 +35,12 @@ With Gatecurve available, verify either pair from the extracted folder.
 """
 
 
-def _report_files(workflow: Workflow, title: str) -> dict[str, bytes]:
+def _report_files(workflow: Workflow, title: str, provenance=None) -> dict[str, bytes]:
     segments = sweep(workflow)
     certificate = certificate_data(workflow, segments)
     verify_certificate(workflow, certificate)
     return {
-        "report.html": make_html(workflow, segments, title).encode("utf-8"),
+        "report.html": make_html(workflow, segments, title, provenance=provenance).encode("utf-8"),
         "workflow.json": json_text(workflow_data(workflow)).encode("utf-8"),
         "certificate.json": json_text(certificate).encode("utf-8"),
     }
@@ -53,13 +53,13 @@ def build_release_asset(output: Path) -> None:
     jobs_path = BLACK_SOURCE / "capture.json"
     check_destinations([output], [license_path, plan_path, jobs_path])
 
-    black = import_actions(read_json(plan_path), read_json(jobs_path))
+    black, provenance = import_actions_with_provenance(read_json(plan_path), read_json(jobs_path))
     files = {"LICENSE": license_path.read_bytes(), "README.txt": README.encode("utf-8")}
-    for folder, workflow, title in (
-        ("demo", demo_workflow(), "Release pipeline"),
-        ("black", black, "Black CI on Windows ARM"),
+    for folder, workflow, title, timing in (
+        ("demo", demo_workflow(), "Release pipeline", None),
+        ("black", black, "Black CI on Windows ARM", provenance),
     ):
-        for name, data in _report_files(workflow, title).items():
+        for name, data in _report_files(workflow, title, timing).items():
             files[f"{folder}/{name}"] = data
 
     output.parent.mkdir(parents=True, exist_ok=True)

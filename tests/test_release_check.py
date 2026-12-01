@@ -4,6 +4,7 @@ import base64
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZipFile, ZipInfo
 
 import pytest
 
@@ -13,6 +14,16 @@ PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
     "/x8AAwMCAO+Wfo0AAAAASUVORK5CYII="
 )
+ZIP_MEMBERS = {
+    "LICENSE",
+    "README.txt",
+    "black/certificate.json",
+    "black/report.html",
+    "black/workflow.json",
+    "demo/certificate.json",
+    "demo/report.html",
+    "demo/workflow.json",
+}
 
 
 def git(repo, *args):
@@ -121,3 +132,115 @@ def test_history_requires_a_full_checkout(repository, tmp_path):
     result = scan(shallow, "--history")
     assert result.returncode == 1
     assert "full Git checkout" in result.stdout
+
+
+def test_history_checks_renamed_and_deleted_paths_on_another_branch(repository):
+    original_branch = git(repository, "branch", "--show-current").decode().strip()
+    git(repository, "switch", "-c", "retained-history")
+    token = "ghp_" + "Abc012" * 6
+    renamed = repository / (token + ".txt")
+    deleted = repository / "deleted-\u4e00.txt"
+    for path in (renamed, deleted):
+        path.write_text("Safe file contents.\n", encoding="utf-8")
+    commit(repository, "Add fixtures by name")
+    renamed.rename(repository / "safe-name.txt")
+    deleted.unlink()
+    commit(repository, "Rename and remove fixtures")
+    git(repository, "switch", original_branch)
+    assert scan(repository).returncode == 0
+
+    result = scan(repository, "--history")
+    assert result.returncode == 1
+    assert "credential patterns: 1" in result.stdout
+    assert "CJK characters: 1" in result.stdout
+    assert "git historical filename" in result.stdout
+    assert token not in result.stdout + result.stderr
+    assert deleted.name not in result.stdout + result.stderr
+
+
+def test_history_checks_annotated_tag_metadata(repository):
+    git(repository, "tag", "-a", "safe", "-m", "{{AUTHOR}}")
+    clean = scan(repository, "--history")
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+    assert "email addresses: 0" in clean.stdout
+
+    token = "ghp_" + "Abc012" * 6
+    email = "person" + "@" + "example.invalid"
+    git(repository, "tag", "-a", "private", "-m", token + "\n" + email)
+    result = scan(repository, "--history")
+    assert result.returncode == 1
+    assert "credential patterns: 1" in result.stdout
+    assert "email addresses: 1" in result.stdout
+    assert "git annotated tag" in result.stdout
+    assert token not in result.stdout + result.stderr
+    assert email not in result.stdout + result.stderr
+
+
+def write_archive(repository, *, readme="Open a report locally.\n", extra_name=None,
+                  archive_comment=b"", entry_comment=b"", entry_extra=b""):
+    path = repository / "docs/gatecurve-offline-reports.zip"
+    with ZipFile(path, "w") as archive:
+        archive.comment = archive_comment
+        for name in sorted(ZIP_MEMBERS):
+            entry = ZipInfo(name)
+            if name == "README.txt":
+                entry.comment = entry_comment
+                entry.extra = entry_extra
+            archive.writestr(entry, readme if name == "README.txt" else "Safe.\n")
+        if extra_name:
+            archive.writestr(extra_name, "Unexpected member.")
+    return path
+
+
+def test_release_archive_accepts_expected_utf8_members(repository):
+    write_archive(repository)
+    commit(repository, "Keep a clean release archive")
+    result = scan(repository, "--history")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "credential patterns: 0" in result.stdout
+
+
+def test_history_checks_text_inside_a_removed_release_archive(repository):
+    token = "ghp_" + "Abc012" * 6
+    archive = write_archive(repository, readme="Earlier archive: \u4e00\n" + token)
+    commit(repository, "Add an archive fixture")
+    archive.unlink()
+    commit(repository, "Remove the archive fixture")
+    assert scan(repository).returncode == 0
+
+    result = scan(repository, "--history")
+    assert result.returncode == 1
+    assert "credential patterns: 1" in result.stdout
+    assert "CJK characters: 1" in result.stdout
+    assert token not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("field", ["archive_comment", "entry_comment", "entry_extra"])
+def test_release_archive_rejects_unexpected_metadata(repository, field):
+    token = "ghp_" + "Abc012" * 6
+    payload = token.encode("ascii")
+    if field == "entry_extra":
+        payload = b"\xfe\xca" + len(payload).to_bytes(2, "little") + payload
+    write_archive(repository, **{field: payload})
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "unexpected ZIP metadata" in result.stdout
+    assert token not in result.stdout + result.stderr
+
+
+def test_release_archive_checks_unexpected_member_names_without_showing_them(repository):
+    token = "ghp_" + "Abc012" * 6
+    write_archive(repository, extra_name=token + ".txt")
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "unexpected or duplicate ZIP members" in result.stdout
+    assert "credential patterns: 1" in result.stdout
+    assert token not in result.stdout + result.stderr
+
+
+def test_release_archive_rejects_trailing_bytes(repository):
+    path = write_archive(repository)
+    path.write_bytes(path.read_bytes() + b"unexpected trailing bytes")
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "unexpected ZIP metadata or layout" in result.stdout

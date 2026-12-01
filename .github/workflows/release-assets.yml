@@ -1,0 +1,49 @@
+name: Attach offline reports to a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing tag with a draft or published release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  attach:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Verify the tagged release asset
+        shell: bash
+        run: |
+          python -m pip install '.[test]'
+          python -m pytest -q tests/test_release_asset.py
+          python scripts/release_check.py --history
+          python -m scripts.build_release_asset
+          cmp docs/gatecurve-offline-reports.zip build/release/gatecurve-offline-reports.zip
+      - name: Attach the verified ZIP
+        shell: bash
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          asset=build/release/gatecurve-offline-reports.zip
+          if ! gh release upload -- "$RELEASE_TAG" "$asset"; then
+            scratch="$(mktemp -d)"
+            trap 'rm -rf "$scratch"' EXIT
+            gh release download --dir "$scratch" --pattern "${asset##*/}" -- "$RELEASE_TAG"
+            cmp "$asset" "$scratch/${asset##*/}"
+          fi

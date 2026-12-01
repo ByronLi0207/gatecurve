@@ -35,10 +35,11 @@ jobs:
         shell: bash
         run: |
           python -m gatecurve import-actions examples/real-actions/plan.json \
-            examples/real-actions/capture.json --output build/black-workflow.json
+            examples/real-actions/capture.json --output build/black-workflow.json \
+            --provenance-output build/black-provenance.json
           python -m gatecurve analyze build/black-workflow.json --output-dir build/black \
-            --title 'Black CI on Windows ARM'
-          python -m gatecurve verify build/black-workflow.json build/black/certificate.json
+            --provenance build/black-provenance.json --title 'Black CI on Windows ARM'
+          python -m gatecurve verify --output-dir build/black
           cmp examples/real-actions/report.html build/black/report.html
       - name: Validate the installed wheel outside the checkout
         shell: bash
@@ -54,6 +55,7 @@ jobs:
           cd "$wheel_dir/run"
           gatecurve="$wheel_dir/venv/bin/gatecurve"
           "$gatecurve" demo --output-dir demo
+          "$gatecurve" verify --output-dir demo
           "$gatecurve" verify demo/workflow.json demo/certificate.json
           generation="$("$wheel_python" - <<'PY'
           import json
@@ -73,6 +75,7 @@ jobs:
         run: |
           python -m scripts.build_release_asset
           test -s build/release/gatecurve-offline-reports.zip
+          cmp docs/gatecurve-offline-reports.zip build/release/gatecurve-offline-reports.zip
           sha256sum build/release/gatecurve-offline-reports.zip
       - uses: actions/setup-node@v6
         if: matrix.python-version == '3.13'
@@ -85,8 +88,23 @@ jobs:
         run: |
           python -m gatecurve analyze examples/half-switch-workflow.json --output-dir build/half-switch
           python -m gatecurve analyze examples/seven-regimes-workflow.json --output-dir build/seven-regimes
+          python -m scripts.benchmark --near-cap-report build/near-cap/report.html
           npm install --prefix build/browser --no-package-lock --no-audit --no-fund playwright@1.65.1
           build/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
           PLAYWRIGHT_MODULE="$PWD/build/browser/node_modules/playwright/index.mjs" \
             node scripts/browser_smoke.mjs build/demo/report.html build/half-switch/report.html \
-              build/seven-regimes/report.html
+              build/seven-regimes/report.html build/near-cap/report.html
+
+  windows-snapshot:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the package and tests on Windows
+        run: python -m pip install '.[test]'
+      - name: Exercise the native Windows snapshot lock
+        run: python -m pytest -q 'tests/test_cli.py::test_concurrent_writers_publish_a_verifiable_snapshot'
