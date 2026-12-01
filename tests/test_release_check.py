@@ -37,7 +37,7 @@ EXAMPLE_IDENTITY = "noreply" + "@" + "example.com"
 def git(repo, *args, email=EXAMPLE_IDENTITY):
     return subprocess.check_output(
         [
-            "git", "-c", "user.name=ByronLi0207",
+            "git", "-c", "user.name={{AUTHOR}}",
             "-c", "user.email=" + email, *args,
         ],
         cwd=repo,
@@ -68,7 +68,7 @@ def repository(tmp_path):
                  "CITATION.cff", "CONTRIBUTING.md", "LICENSE"):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("ByronLi0207 ByronLi0207\n", encoding="utf-8")
+        path.write_text("{{AUTHOR}} {{GITHUB_USER}}\n", encoding="utf-8")
     readme = repo / "README.md"
     readme.write_text(
         "## Development note\n\n"
@@ -167,7 +167,7 @@ def test_history_checks_renamed_and_deleted_paths_on_another_branch(repository):
 
 
 def test_history_checks_annotated_tag_metadata(repository):
-    git(repository, "tag", "-a", "safe", "-m", "ByronLi0207")
+    git(repository, "tag", "-a", "safe", "-m", "{{AUTHOR}}")
     clean = scan(repository, "--history")
     assert clean.returncode == 0, clean.stdout + clean.stderr
     assert "email addresses: 0" in clean.stdout
