@@ -9,6 +9,7 @@ import time
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from .actions import _read_archive
 from .formats import json_text
 
 
@@ -17,6 +18,8 @@ _COMMIT = re.compile(r"[0-9a-f]{40}")
 _WORKFLOW = re.compile(r"\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml")
 _JOB_FIELDS = {"id", "run_id", "run_attempt", "name", "status", "conclusion", "started_at", "completed_at"}
 _DOWNLOAD_LIMIT = 8 * 1024 * 1024
+_MAX_JOBS = 10_000
+_PAGE_SIZE = 100
 
 
 def read_workflow_yaml(data: bytes) -> object:
@@ -55,6 +58,35 @@ def _pinned_workflow(data: bytes, repository: str, run_id: int, attempt: int) ->
     return sha, path
 
 
+def _jobs_page(data, page, run_id, attempt, count_from_first_page, seen_ids, seen_names):
+    try:
+        payload = json.loads(data)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"public jobs page {page} must contain a valid JSON response") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"public jobs page {page} must contain a JSON object")
+    count, jobs = payload.get("total_count"), payload.get("jobs")
+    if type(count) is not int or not 1 <= count <= _MAX_JOBS or not isinstance(jobs, list):
+        raise ValueError(f"invalid public jobs response count or rows on page {page}")
+    if count_from_first_page is not None and count != count_from_first_page:
+        raise ValueError(f"public jobs page {page} disagrees with the first page's total_count")
+    expected = min(_PAGE_SIZE, count - (page - 1) * _PAGE_SIZE)
+    if expected <= 0 or len(jobs) != expected:
+        raise ValueError(f"public jobs page {page} must contain {expected} rows, got {len(jobs)}")
+    if any(not isinstance(job, dict) for job in jobs):
+        raise ValueError(f"invalid public job row on page {page}")
+
+    rows = [{key: job[key] for key in sorted(_JOB_FIELDS & job.keys())} for job in jobs]
+    # Validate the rows as one page of their own. The REST total above counts the full run.
+    timings = _read_archive({
+        "run_id": run_id, "run_attempt": attempt,
+        "pages": [{"total_count": len(rows), "jobs": rows}],
+    }).jobs
+    if seen_names.intersection(timings) or any(job.id in seen_ids for job in timings.values()):
+        raise ValueError(f"public jobs page {page} repeats a job identity from an earlier page")
+    return {"total_count": count, "jobs": rows}
+
+
 def capture_public_attempt(repository: str, run_id: int, attempt: int, directory: Path):
     """Return the workflow bytes, reduced timings and source metadata."""
     if not _REPOSITORY.fullmatch(repository) or repository.rsplit("/", 1)[-1] in {".", ".."}:
@@ -70,7 +102,11 @@ def capture_public_attempt(repository: str, run_id: int, attempt: int, directory
         path = cache / name
         if path.is_file():
             data = path.read_bytes()
-            return project(data) if project else data
+            try:
+                return project(data) if project else data
+            except (ValueError, RecursionError):
+                # A valid response replaces the rejected cache entry atomically.
+                pass
         if last_request is not None:
             time.sleep(max(0, 1 - (time.monotonic() - last_request)))
         last_request = time.monotonic()
@@ -97,21 +133,18 @@ def capture_public_attempt(repository: str, run_id: int, attempt: int, directory
     sha, path = get("run.json", base, lambda data: _pinned_workflow(data, repository, run_id, attempt))
 
     pages = []
-    for page in range(1, 101):
-        payload = json.loads(get(f"jobs-{page}.json", f"{base}/jobs?per_page=100&page={page}"))
-        if not isinstance(payload, dict):
-            raise ValueError("invalid public jobs response")
-        count, jobs = payload.get("total_count"), payload.get("jobs")
-        if type(count) is not int or not 1 <= count <= 10_000 or not isinstance(jobs, list):
-            raise ValueError("invalid public jobs response count or rows")
-        rows = [
-            {key: job[key] for key in sorted(_JOB_FIELDS & job.keys())}
-            for job in jobs if isinstance(job, dict)
-        ]
-        if len(rows) != len(jobs):
-            raise ValueError("invalid public job row")
-        pages.append({"total_count": count, "jobs": rows})
-        if page * 100 >= count:
+    seen_ids, seen_names = set(), set()
+    total_count = None
+    for page in range(1, _MAX_JOBS // _PAGE_SIZE + 1):
+        payload = get(
+            f"jobs-{page}.json", f"{base}/jobs?per_page={_PAGE_SIZE}&page={page}",
+            lambda data: _jobs_page(data, page, run_id, attempt, total_count, seen_ids, seen_names),
+        )
+        pages.append(payload)
+        seen_ids.update(job["id"] for job in payload["jobs"])
+        seen_names.update(job["name"] for job in payload["jobs"])
+        total_count = payload["total_count"]
+        if page * _PAGE_SIZE >= total_count:
             break
     capture = {"run_id": run_id, "run_attempt": attempt, "pages": pages}
     workflow = get(f"{sha}.yml", f"https://raw.githubusercontent.com/{repository}/{sha}/{path}")
