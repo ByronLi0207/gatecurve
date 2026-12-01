@@ -13,7 +13,8 @@ runner label in one. All three floor witnesses ended at `coveralls-finish`.
 | 46689770059 | 314 | 310 | 211 | 295/196x | test-3.11-windows-11-arm -> coveralls-finish | test-3.12-windows-latest -> coveralls-finish |
 
 From the Gatecurve checkout, after installing the package, regenerate the
-table offline. The script verifies the curve certificate for each row.
+table offline. The script verifies the curve certificate for each row. CI also checks the
+generated table against this README and fails if the values differ.
 
 ```sh
 python examples/real-actions/comparison/compare.py

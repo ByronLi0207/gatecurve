@@ -1,11 +1,13 @@
 """Exercise offline topology hints against successful archived jobs."""
 
 from copy import deepcopy
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
 from gatecurve.actions import draft_plan
+from gatecurve.actions_capture import read_workflow_yaml
 from gatecurve.actions_topology import infer_draft_plan
 from gatecurve.formats import read_json
 
@@ -110,21 +112,11 @@ def test_include_only_matrix_provides_members_for_fan_in():
     assert plan["jobs"][1]["needs"] == ["job-1", "job-3"]
 
 
-def test_literal_black_topology_matches_the_bundled_reviewed_plan():
-    # Topology fields of the pinned workflow linked in examples/real-actions/README.md.
-    platforms = ["ubuntu-latest", "macos-latest", "windows-latest", "windows-11-arm"]
-    workflow = {
-        "jobs": {
-            "test": {"strategy": {"matrix": {
-                "python-version": ["3.11", "3.12", "3.13", "3.14", "3.15", "pypy3.12"],
-                "os": platforms,
-                "exclude": [{"os": "windows-11-arm", "python-version": "pypy3.12"}],
-            }}},
-            "coveralls-finish": {"needs": "test"},
-            "uvloop": {"strategy": {"matrix": {"os": platforms}}},
-        },
-    }
+def test_pinned_black_workflow_matches_the_bundled_reviewed_plan():
     case = Path(__file__).resolve().parents[1] / "examples" / "real-actions"
+    pinned = (case / "upstream" / "test.yml").read_bytes()
+    assert sha256(pinned).hexdigest() == read_json(case / "replay.json")["pinned_workflow_sha256"]
+    workflow = read_workflow_yaml(pinned)
     plan, warnings = infer_draft_plan(workflow, read_json(case / "capture.json"))
     reviewed = read_json(case / "plan.json")
 
@@ -138,6 +130,7 @@ def test_literal_black_topology_matches_the_bundled_reviewed_plan():
     assert warnings == ()
     assert plan["reviewed"] is False
     assert dependencies_by_display_name(plan) == dependencies_by_display_name(reviewed)
+    assert len(dependencies_by_display_name(plan)["coveralls-finish"]) == 23
 
 
 @pytest.mark.parametrize(

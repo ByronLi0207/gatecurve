@@ -1,0 +1,6 @@
+# Keep archived replay bytes stable across Git checkout settings.
+LICENSE text eol=lf
+examples/real-actions/capture.json text eol=lf
+examples/real-actions/plan.json text eol=lf
+examples/real-actions/replay.json text eol=lf
+examples/real-actions/upstream/* -text

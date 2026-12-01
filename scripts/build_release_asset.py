@@ -31,8 +31,9 @@ public GitHub Actions attempt with 28 successful jobs.
 https://github.com/psf/black/actions/runs/46072515738/attempts/1
 
 Each report includes a normalized workflow and a matching certificate.
-Black also includes its capture, reviewed plan, and timing sidecar. Its
-replay manifest records the public source and original input hashes.
+Black also includes its capture, reviewed plan, timing sidecar, and the
+original Black test workflow with its MIT license under black/upstream/.
+The replay manifest records the public source and original input hashes.
 With Gatecurve available, verify either pair from the extracted folder.
 
     python -m gatecurve verify demo/workflow.json demo/certificate.json
@@ -57,9 +58,14 @@ def build_release_asset(output: Path) -> None:
     plan_path = BLACK_SOURCE / "plan.json"
     jobs_path = BLACK_SOURCE / "capture.json"
     replay_path = BLACK_SOURCE / "replay.json"
-    check_destinations([output], [license_path, plan_path, jobs_path, replay_path])
+    upstream_workflow = BLACK_SOURCE / "upstream" / "test.yml"
+    upstream_license = BLACK_SOURCE / "upstream" / "LICENSE"
+    inputs = {
+        "plan_sha256": plan_path, "capture_sha256": jobs_path, "pinned_workflow_sha256": upstream_workflow,
+    }
+    check_destinations([output], [license_path, replay_path, upstream_license, *inputs.values()])
     evidence = read_json(replay_path)
-    for key, path in (("plan_sha256", plan_path), ("capture_sha256", jobs_path)):
+    for key, path in inputs.items():
         if not isinstance(evidence, dict) or evidence.get(key) != sha256(path.read_bytes()).hexdigest():
             raise ValueError(f"Black replay evidence does not match {path.name}")
 
@@ -71,6 +77,8 @@ def build_release_asset(output: Path) -> None:
         "black/plan.json": plan_path.read_bytes(),
         "black/capture.json": jobs_path.read_bytes(),
         "black/provenance.json": json_text(actions_provenance_data(black, provenance)).encode("utf-8"),
+        "black/upstream/test.yml": upstream_workflow.read_bytes(),
+        "black/upstream/LICENSE": upstream_license.read_bytes(),
     }
     for folder, workflow, title, timing in (
         ("demo", demo_workflow(), "Release pipeline", None),

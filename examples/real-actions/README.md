@@ -26,11 +26,17 @@ python -m gatecurve analyze "$import_dir/$generation/workflow.json" --output-dir
 python -m gatecurve verify --output-dir build/black --check-report
 ```
 
-Open `build/black/report.html` to inspect the curve and the two witness paths. CI also compares the generated file against the [checked-in offline report](report.html).
+Open `build/black/report.html` to inspect the curve and both witnesses at the exact switch. The offline replay checks that the timing projection joins to the reviewed dependency graph and verifies the resulting curve certificate. CI also compares the generated file against the checked-in report. [Offline report](report.html)
 
 ## Provenance
 
-The observed jobs came from the first attempt of the Black project's November 27, 2026 `test` push workflow, at commit `573c81eb4628d376165c6c4f6e2893801c150d0f`. The attempt-specific REST response was downloaded without authentication on December 1, 2026 UTC. It returned 28 completed, successful jobs on one page and included attempt number 1 on every row. The bundled JSON keeps the exact identifiers, names, statuses, attempt numbers, and timestamps, sorted by job name. It excludes logs, steps, runner metadata, and workflow source. The plan records the dependency facts of the MIT-licensed source. The replay metadata records the attempt URL, pinned workflow SHA-256, and capture and plan file digests. [Replay metadata](replay.json) · [Public run](https://github.com/psf/black/actions/runs/46072515738/attempts/1) · [Attempt jobs API](https://api.github.com/repos/psf/black/actions/runs/46072515738/attempts/1/jobs?per_page=100) · [Pinned workflow](https://github.com/psf/black/blob/573c81eb4628d376165c6c4f6e2893801c150d0f/.github/workflows/test.yml#L31-L104) · [Upstream MIT license](https://github.com/psf/black/blob/573c81eb4628d376165c6c4f6e2893801c150d0f/LICENSE).
+The observed jobs came from the first attempt of the Black project's November 27, 2026 `test` push workflow, at commit `573c81eb4628d376165c6c4f6e2893801c150d0f`. The attempt-specific REST response was downloaded without authentication on December 1, 2026 UTC. It returned 28 completed, successful jobs on one page and included attempt number 1 on every row. The bundled JSON keeps the exact identifiers, names, statuses, attempt numbers, and timestamps, sorted by job name. The original Black workflow is redistributed unmodified under Black's MIT license. The replay metadata records the attempt URL and SHA-256 digests for the workflow, capture, and reviewed plan. [Replay metadata](replay.json) · [Public run](https://github.com/psf/black/actions/runs/46072515738/attempts/1) · [Attempt jobs API](https://api.github.com/repos/psf/black/actions/runs/46072515738/attempts/1/jobs?per_page=100) · [Pinned upstream source](https://github.com/psf/black/blob/573c81eb4628d376165c6c4f6e2893801c150d0f/.github/workflows/test.yml) · [Bundled workflow](upstream/test.yml) · [Black's MIT license](upstream/LICENSE)
+
+To audit the topology offline, inspect `needs: test` and the matrix in `upstream/test.yml`. The topology test checks the recorded workflow digest and compares the dependencies inferred from the YAML with every edge in the reviewed plan, including all 23 coverage prerequisites. Install `.[test]` to run the test, which uses PyYAML.
+
+```sh
+python -m pytest -q tests/test_actions_topology.py::test_pinned_black_workflow_matches_the_bundled_reviewed_plan
+```
 
 To check the preserved data against GitHub while it is available, retrieve the public page into an ignored build directory and compare its projected fields with the checked-in archive. For another run, retain every page returned by the attempt-specific endpoint. [GitHub job endpoint documentation](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt) · [REST pagination documentation](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api).
 

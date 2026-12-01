@@ -22,6 +22,8 @@ ZIP_MEMBERS = {
     "black/capture.json",
     "black/replay.json",
     "black/provenance.json",
+    "black/upstream/test.yml",
+    "black/upstream/LICENSE",
     "black/report.html",
     "black/workflow.json",
     "demo/certificate.json",

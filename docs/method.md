@@ -55,6 +55,9 @@ the capture and sidecar.
 
 A writer installs the full snapshot before atomically replacing the pointer. A previously selected
 snapshot stays available after another run publishes. Identical artifacts reuse the same generation.
+Use separate directories for analysis (`demo`, `analyze`) and Actions imports (`import-actions`).
+The `kind` field in a version 2 pointer identifies the artifact set. Existing version 1 pointers
+are read using the files in the selected generation, and a same-kind publication updates the pointer.
 
 Both commands refresh the top-level report and certificate. Only `demo` refreshes the top-level
 `workflow.json`. After reusing an output directory with `analyze`, choose the printed snapshot paths
@@ -62,6 +65,13 @@ or use `--output-dir` to verify. Writers sharing an output directory are seriali
 top-level files fails, the writer attempts to restore each previous file and reports the backup
 location if restoration also fails. Snapshot readers continue using the preceding generation until
 the pointer changes.
+
+Each distinct publication stores a full generation under `.gatecurve-generations/`. A failed
+publication can leave a complete generation there without making it current. To reclaim space,
+pause writes and wait for every reader using an older generation or a previously printed path to
+finish. Read `current.json` and keep its referenced directory, plus any older generation you still
+intend to use. Remove only the other generation directories. Future readers can keep using the
+current pointer after pruning.
 
 ## Reproducible scale checks
 
@@ -77,21 +87,22 @@ and exact intervals. The third combines a near-capacity graph with many long wit
 
 | Workload | Jobs | Dependencies | Regimes | Longest witness | Construct | Sweep | Verify | Render | Python peak | HTML bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.262 s | 0.191 s | 0.045 s | 0.045 s | 23.72 MiB | 501,123 |
-| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.147 s | 0.068 s | 0.005 s | 0.97 MiB | 101,670 |
-| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.080 s | 0.698 s | 0.368 s | 0.042 s | 12.00 MiB | 561,262 |
+| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.237 s | 0.183 s | 0.044 s | 0.044 s | 23.72 MiB | 503,793 |
+| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.142 s | 0.067 s | 0.005 s | 0.99 MiB | 105,231 |
+| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.069 s | 0.641 s | 0.343 s | 0.039 s | 12.00 MiB | 564,179 |
 
 One local run on Apple arm64 with CPython 3.9.6 supplied these measurements. All timings include
 allocation tracing. The peak covers traced Python allocations from construction through rendering.
 A common path prefix and the distinct suffixes are stored together once in the HTML. Short
-paths can be read as text. Longer paths start as summaries and expand on demand in the active
-witness panel. Slider movements reuse existing rows while the witness stays the same. The
-browser job exercises the near-cap and 24-regime reports and uses the exact switch menu from
-the keyboard on the 96-regime fixture. Regime count varies independently of the graph validation caps.
+paths can be read as text. Longer paths start as summaries and expand on demand in the witness
+panel. At an exact switch the report shows both adjacent witnesses, with separate controls to expand
+long paths. Slider movements reuse existing rows while the witness stays the same. The browser job
+exercises the near-cap and 24-regime reports and uses the exact switch menu from the keyboard on the
+96-regime fixture. Regime count varies independently of the graph validation caps.
 
 To measure end-to-end CLI time and output size, run the denser 24-regime workload with 9,048 jobs
-and 179,838 edges. One run on the same system took 1.468 s and wrote a 4,729,485-byte certificate
-and 15,509,920 bytes across the output directory's files. The CLI measurement includes process
+and 179,838 edges. One run on the same system took 1.441 s and wrote a 4,729,485-byte certificate
+and 15,515,776 bytes across the output directory's files. The CLI measurement includes process
 startup, JSON loading, validation, solving, certificate verification, rendering, and publication.
 
 ```sh

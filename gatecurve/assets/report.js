@@ -5,9 +5,20 @@ const canvas = document.getElementById("curve");
 const slider = document.getElementById("factor");
 const presets = document.getElementById("presets");
 const switchPicker = document.getElementById("switch-point");
-const pathList = document.getElementById("path");
-const pathSummary = document.getElementById("path-summary");
-const pathToggle = document.getElementById("toggle-path");
+const primaryPath = {
+  list: document.getElementById("path"),
+  summary: document.getElementById("path-summary"),
+  toggle: document.getElementById("toggle-path"),
+  toggleLabel: "full path",
+};
+const tiedPath = {
+  list: document.getElementById("tied-path"),
+  summary: document.getElementById("tied-path-summary"),
+  toggle: document.getElementById("toggle-tied-path"),
+  toggleLabel: "tied path",
+};
+const tiedWitness = document.getElementById("tied-witness");
+const tiedPathCount = document.getElementById("tied-path-count");
 const boundary = document.getElementById("boundary");
 const pathCount = document.getElementById("path-count");
 const durationAxis = document.getElementById("duration-axis");
@@ -83,10 +94,9 @@ const intervalButtons = Array.from(document.querySelectorAll("button[data-segmen
 const intervalRows = intervalButtons.map((button) => button.closest("tr"));
 let selected = [1n, 2n];
 let activeIndex = -1;
+let tiedIndex = -1;
 let activePreset = presets.querySelector('[aria-pressed="true"]');
 let activeRow = document.querySelector('tr[aria-current="true"]');
-let pathExpanded = false;
-let variableTimes = [];
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -94,6 +104,10 @@ function setText(element, text) {
 
 function witnessLength(segment) {
   return data.path_prefix.length + segment.path.length;
+}
+
+function jobCountLabel(count) {
+  return numberFormat.format(count) + (count === 1 ? " job" : " jobs");
 }
 
 function witnessSummary(segment, count, jobCount) {
@@ -266,40 +280,59 @@ function addPathRow(fragment, id, job) {
   return time;
 }
 
-function updatePathVisibility(active, show, reuseInitialRows = false) {
-  variableTimes = [];
+function updatePathVisibility(witness, segment, show, reuseInitialRows = false) {
+  const { list, summary, toggle, toggleLabel } = witness;
+  witness.variableTimes = [];
   if (show) {
     const fragment = reuseInitialRows ? null : document.createDocumentFragment();
-    const path = data.path_prefix.concat(active.path);
+    const path = data.path_prefix.concat(segment.path);
     for (const [index, id] of path.entries()) {
       const job = data.jobs[id];
       const duration = BigInt(job.duration);
-      const time = fragment ? addPathRow(fragment, id, job) : pathList.children[index].lastElementChild;
-      if (job.target && duration !== 0n) variableTimes.push([time, duration]);
+      const time = fragment ? addPathRow(fragment, id, job) : list.children[index].lastElementChild;
+      if (job.target && duration !== 0n) witness.variableTimes.push([time, duration]);
       else if (fragment) time.textContent = durationText(duration, 1n);
     }
     if (fragment) {
-      pathList.replaceChildren(fragment);
-      pathList.scrollTop = 0;
+      list.replaceChildren(fragment);
+      list.scrollTop = 0;
     }
-  } else if (pathList.firstElementChild) {
-    pathList.replaceChildren();
+  } else if (list.firstElementChild) {
+    list.replaceChildren();
   }
-  const longPath = witnessLength(active) > data.inline_path_limit;
-  pathExpanded = show;
-  pathList.hidden = !show;
-  pathSummary.hidden = !longPath || show;
-  pathToggle.hidden = !longPath;
-  pathToggle.setAttribute("aria-expanded", String(longPath && show));
-  setText(pathToggle, show && longPath ? "Hide full path" : "Show full path");
+  const longPath = witnessLength(segment) > data.inline_path_limit;
+  list.hidden = !show;
+  summary.hidden = !longPath || show;
+  toggle.hidden = !longPath;
+  toggle.setAttribute("aria-expanded", String(longPath && show));
+  setText(toggle, (show && longPath ? "Hide " : "Show ") + toggleLabel);
 }
 
-function updatePathTimes([a, b]) {
+function updatePathTimes({ variableTimes }, [a, b]) {
   const formattedTimes = new Map();
   for (const [time, duration] of variableTimes) {
     if (!formattedTimes.has(duration)) formattedTimes.set(duration, durationText(duration * a, b));
     setText(time, formattedTimes.get(duration));
   }
+}
+
+function updateTiedWitness(nextIndex, initial) {
+  if (nextIndex === tiedIndex) return;
+  tiedIndex = nextIndex;
+  tiedWitness.hidden = tiedIndex < 0;
+  if (tiedWitness.hidden) {
+    tiedPath.list.replaceChildren();
+    tiedPath.variableTimes = [];
+    return;
+  }
+  const tied = segments[tiedIndex];
+  const count = witnessLength(tied);
+  const jobCount = jobCountLabel(count);
+  setText(tiedPathCount, "Regime " + tied.regime + " · " + jobCount);
+  setText(tiedPath.summary, witnessSummary(tied, count, jobCount));
+  tiedPath.list.style.setProperty("--path-color", tied.color);
+  updatePathVisibility(tiedPath, tied, count <= data.inline_path_limit, initial);
+  updatePathTimes(tiedPath, selected);
 }
 
 function update(point) {
@@ -311,16 +344,16 @@ function update(point) {
     && compare(point, segment.hi) <= 0);
   const active = segments[nextIndex];
   const count = witnessLength(active);
-  const jobCount = numberFormat.format(count) + (count === 1 ? " job" : " jobs");
+  const jobCount = jobCountLabel(count);
   const summary = witnessSummary(active, count, jobCount);
   if (activeIndex !== nextIndex) {
     activeIndex = nextIndex;
-    setText(pathSummary, summary);
+    setText(primaryPath.summary, summary);
     setText(pathCount, "Regime " + active.regime + " · " + jobCount);
-    pathList.style.setProperty("--path-color", active.color);
-    updatePathVisibility(active, count <= data.inline_path_limit, initial);
+    primaryPath.list.style.setProperty("--path-color", active.color);
+    updatePathVisibility(primaryPath, active, count <= data.inline_path_limit, initial);
   }
-  updatePathTimes(point);
+  updatePathTimes(primaryPath, point);
 
   const numerator = durationNumerator(active, point);
   const modeled = durationText(numerator, b);
@@ -349,6 +382,7 @@ function update(point) {
     setText(boundary, "Path switch at " + fractionText(point)
       + ". Regimes " + active.regime + " and " + segments[activeIndex + 1].regime + " tie at this point.");
   }
+  updateTiedWitness(isSwitch ? activeIndex + 1 : -1, initial);
   const nextPreset = presetButtons.get(fractionText(point));
   if (activePreset !== nextPreset) {
     activePreset?.setAttribute("aria-pressed", "false");
@@ -362,7 +396,8 @@ function update(point) {
     activeRow = nextRow;
   }
   setText(document.getElementById("live"), setting + ". Modeled duration " + modeled
-    + ". Critical path in regime " + active.regime + ", " + summary + ".");
+    + ". Critical path in regime " + active.regime + ", " + summary + "."
+    + (isSwitch ? " " + boundary.textContent : ""));
   drawCurve();
 }
 
@@ -379,11 +414,16 @@ for (const button of intervalButtons) {
   });
 }
 slider.addEventListener("input", () => update(fraction(BigInt(slider.value), 1000n)));
-pathToggle.addEventListener("click", () => {
-  updatePathVisibility(segments[activeIndex], !pathExpanded);
-  updatePathTimes(selected);
+primaryPath.toggle.addEventListener("click", () => {
+  updatePathVisibility(primaryPath, segments[activeIndex], primaryPath.list.hidden);
+  updatePathTimes(primaryPath, selected);
 });
+tiedPath.toggle.addEventListener("click", () => {
+  updatePathVisibility(tiedPath, segments[tiedIndex], tiedPath.list.hidden);
+  updatePathTimes(tiedPath, selected);
+});
+update(selected);
+new ResizeObserver(drawCurve).observe(canvas.parentElement);
+for (const button of intervalButtons) button.disabled = false;
 presets.hidden = false;
 slider.disabled = false;
-new ResizeObserver(drawCurve).observe(canvas.parentElement);
-update(selected);

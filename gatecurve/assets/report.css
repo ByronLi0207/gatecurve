@@ -78,6 +78,7 @@ h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-heigh
 .metric strong { font-size: clamp(1.5rem, 3.35vw, 2.65rem); font-weight: 690; line-height: 1.1; letter-spacing: -.055em; margin: 6px 0; overflow-wrap: anywhere; }
 .metric.featured strong { color: var(--accent); }
 .metric span, .panel-header p, .boundary, footer { color: var(--muted); font-size: .87rem; }
+.metric .floor-setting { color: var(--accent); overflow-wrap: anywhere; }
 .metric .observed-span { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; overflow-wrap: anywhere; }
 .sidecar-label { display: block; }
 
@@ -113,7 +114,11 @@ input[type="range"] { width: 100%; margin: 9px 0 6px; accent-color: #69dfcc; cur
 .path small.job-key, .job-key { color: var(--muted); }
 .path-summary { color: var(--muted); font: .84rem var(--mono); margin: 14px 18px 0; overflow-wrap: anywhere; }
 .path-toggle { margin: 8px 18px 12px; }
-.boundary { margin: 10px 18px 16px; }
+.boundary { margin: 12px 18px 0; padding-top: 10px; border-top: 1px solid var(--rule); }
+.tied-witness { padding-bottom: 12px; }
+.tied-witness h3 { margin: 8px 18px 0; }
+.tied-witness .path, .tied-witness .path-summary { margin-top: 7px; }
+.tied-witness .path-toggle { margin-bottom: 0; }
 
 .intervals { margin-top: 15px; }
 .intervals .panel-header { padding-bottom: 12px; }
@@ -124,6 +129,7 @@ th { color: var(--muted); font-weight: 500; }
 td:first-child, th:first-child { padding-left: 18px; }
 tr[aria-current="true"] { background: #1c3033; }
 .inspect { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; padding: 4px 8px; }
+.inspect:disabled { cursor: default; background: none; border-color: transparent; }
 .dot { background: var(--path-color); border-radius: 50%; width: 8px; height: 8px; }
 .regime { padding-right: 7px; border-right: 1px solid #566278; font-weight: 650; }
 .table-path { min-width: 240px; overflow-wrap: anywhere; }
@@ -164,4 +170,5 @@ footer { margin: 17px 0 25px; }
   .controls { padding-inline: 12px; }
   .control-label { font-size: .78rem; flex-wrap: wrap; gap: 4px; }
   .path { margin-inline: 12px; }
+  .boundary, .tied-witness h3, .path-summary, .path-toggle { margin-inline: 12px; }
 }

@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import re
 
+import pytest
+
 from gatecurve.core import Job, Workflow, sweep
 from gatecurve.formats import parse_workflow, read_json
 from gatecurve.report import make_html
@@ -28,6 +30,28 @@ def test_report_marks_approximation_and_keeps_exact_milliseconds():
     assert 'id="current">≈ 1 s (2,001/2 ms)</strong>' in report
 
 
+@pytest.mark.parametrize(
+    ("jobs", "expected"),
+    [
+        ((Job("fixed", 1000), Job("target", 1000, target=True)), "Reached at baseline (1×)"),
+        ((Job("target", 1000, target=True),), "Reached only at zero time"),
+        ((Job("fixed", 180_000), Job("target", 278_000, target=True)), "Floor starts at 139/90×"),
+    ],
+)
+def test_report_shows_the_minimum_speedup_that_attains_the_floor(jobs, expected):
+    report = render(jobs)
+    assert f'<span class="floor-setting">{expected}</span>' in report
+
+
+def test_report_renders_both_witnesses_when_the_initial_setting_is_a_tie():
+    report = render((Job("target", 2000, target=True), Job("fixed", 1000)))
+    primary = re.search(r'<ol class="path" id="path">(.*?)</ol>', report, re.DOTALL)[1]
+    tied = re.search(r'<ol class="path" id="tied-path">(.*?)</ol>', report, re.DOTALL)
+    assert '<section class="tied-witness" id="tied-witness"' in report
+    assert '<span>target<small>Targeted</small></span><strong>1 s</strong>' in primary
+    assert tied and '<span>fixed</span><strong>1 s</strong>' in tied[1]
+
+
 def test_report_numbers_seven_regimes_and_lists_exact_switches_in_the_picker():
     fixture = Path(__file__).resolve().parents[1] / "examples" / "seven-regimes-workflow.json"
     workflow = parse_workflow(read_json(fixture))
@@ -50,6 +74,7 @@ def test_report_numbers_seven_regimes_and_lists_exact_switches_in_the_picker():
     labels = re.findall(r'<span class="regime">Regime (\d+)</span>', report)
     assert labels == list(map(str, range(1, 8)))
     assert "Regimes 2 and 3 tie at this point." in report
+    assert '<button class="inspect" data-segment="0" disabled' in report
 
 
 def test_report_displays_observed_span_and_archive_identity_when_provided():
@@ -80,6 +105,8 @@ def test_long_witness_data_share_a_prefix_without_static_row_duplication():
     assert [segment["path"] for segment in payload["segments"]] == [["target"], ["fixed"]]
     assert '<ol class="path" id="path" hidden>' in report
     assert '41 jobs from prefix-0 to target' in report
+    assert '41 jobs from prefix-0 to fixed' in report
+    assert 'For full witness paths, see <code>certificate.json</code>' in report
     assert '<li><span>prefix-1' not in report
 
 

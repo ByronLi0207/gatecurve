@@ -86,6 +86,7 @@ h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-heigh
 .metric strong { font-size: clamp(1.5rem, 3.35vw, 2.65rem); font-weight: 690; line-height: 1.1; letter-spacing: -.055em; margin: 6px 0; overflow-wrap: anywhere; }
 .metric.featured strong { color: var(--accent); }
 .metric span, .panel-header p, .boundary, footer { color: var(--muted); font-size: .87rem; }
+.metric .floor-setting { color: var(--accent); overflow-wrap: anywhere; }
 .metric .observed-span { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; overflow-wrap: anywhere; }
 .sidecar-label { display: block; }
 
@@ -121,7 +122,11 @@ input[type="range"] { width: 100%; margin: 9px 0 6px; accent-color: #69dfcc; cur
 .path small.job-key, .job-key { color: var(--muted); }
 .path-summary { color: var(--muted); font: .84rem var(--mono); margin: 14px 18px 0; overflow-wrap: anywhere; }
 .path-toggle { margin: 8px 18px 12px; }
-.boundary { margin: 10px 18px 16px; }
+.boundary { margin: 12px 18px 0; padding-top: 10px; border-top: 1px solid var(--rule); }
+.tied-witness { padding-bottom: 12px; }
+.tied-witness h3 { margin: 8px 18px 0; }
+.tied-witness .path, .tied-witness .path-summary { margin-top: 7px; }
+.tied-witness .path-toggle { margin-bottom: 0; }
 
 .intervals { margin-top: 15px; }
 .intervals .panel-header { padding-bottom: 12px; }
@@ -132,6 +137,7 @@ th { color: var(--muted); font-weight: 500; }
 td:first-child, th:first-child { padding-left: 18px; }
 tr[aria-current="true"] { background: #1c3033; }
 .inspect { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; padding: 4px 8px; }
+.inspect:disabled { cursor: default; background: none; border-color: transparent; }
 .dot { background: var(--path-color); border-radius: 50%; width: 8px; height: 8px; }
 .regime { padding-right: 7px; border-right: 1px solid #566278; font-weight: 650; }
 .table-path { min-width: 240px; overflow-wrap: anywhere; }
@@ -172,6 +178,7 @@ footer { margin: 17px 0 25px; }
   .controls { padding-inline: 12px; }
   .control-label { font-size: .78rem; flex-wrap: wrap; gap: 4px; }
   .path { margin-inline: 12px; }
+  .boundary, .tied-witness h3, .path-summary, .path-toggle { margin-inline: 12px; }
 }
 </style>
 </head>
@@ -198,7 +205,7 @@ footer { margin: 17px 0 25px; }
     <section class="metrics" aria-label="Pipeline duration metrics">
       <div class="metric"><h2>Modeled baseline</h2><strong>291 s</strong><span>Original job durations</span><span class="observed-span">Observed job span <b>295 s</b><span class="sidecar-label">Sidecar-supplied timing</span></span></div>
       <div class="metric featured"><h2>Modeled duration</h2><strong id="current">193 s</strong><span id="savings">98 s saved against baseline</span></div>
-      <div class="metric"><h2>Zero-time limit</h2><strong>193 s</strong><span>Targeted jobs take zero time</span></div>
+      <div class="metric"><h2>Zero-time limit</h2><strong>193 s</strong><span class="floor-setting">Floor starts at 139/90×</span></div>
     </section>
 
     <div class="workspace">
@@ -238,21 +245,30 @@ footer { margin: 17px 0 25px; }
 <li><span>coveralls-finish</span><strong>13 s</strong></li>
         </ol>
         <p id="boundary" class="boundary" hidden></p>
+        <section class="tied-witness" id="tied-witness" aria-labelledby="tied-path-count" hidden>
+          <h3 id="tied-path-count" class="unit"></h3>
+          <p id="tied-path-summary" class="path-summary" hidden></p>
+          <button id="toggle-tied-path" class="preset path-toggle" type="button" aria-controls="tied-path" aria-expanded="false" hidden>Show tied path</button>
+          <ol class="path" id="tied-path" hidden></ol>
+        </section>
         <output id="live" class="sr-only" aria-live="polite"></output>
       </section>
     </div>
 
     <section class="panel intervals" aria-labelledby="interval-title">
       <div class="panel-header">
-        <div><h2 id="interval-title">Exact intervals</h2>
-          <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p></div>
+        <div>
+          <h2 id="interval-title">Exact intervals</h2>
+          <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p>
+          <p hidden>For full witness paths, see <code>certificate.json</code> in the report snapshot.</p>
+        </div>
       </div>
       <div class="table-wrap" role="region" aria-label="Exact intervals table" tabindex="0">
         <table>
           <thead><tr><th scope="col">Regime / retained fraction</th><th scope="col">Fixed (ms)</th>
             <th scope="col">Targeted (ms)</th><th scope="col">Witness path</th></tr></thead>
-          <tbody><tr><td><button class="inspect" data-segment="0" style="--path-color:#42dcc8"><span class="dot" aria-hidden="true"></span><span class="regime">Regime 1</span><span>1 to 90/139</span><span class="sr-only"> retained duration, inspect interval</span></button></td><td>13,000</td><td>278,000</td><td class="table-path">test (3.11, windows-11-arm) <span class="job-key">(test-3.11-windows-11-arm)</span> &rarr; coveralls-finish</td></tr>
-<tr aria-current="true"><td><button class="inspect" data-segment="1" style="--path-color:#ffb16c"><span class="dot" aria-hidden="true"></span><span class="regime">Regime 2</span><span>90/139 to 0</span><span class="sr-only"> retained duration, inspect interval</span></button></td><td>193,000</td><td>0</td><td class="table-path">test (3.11, windows-latest) <span class="job-key">(test-3.11-windows-latest)</span> &rarr; coveralls-finish</td></tr></tbody>
+          <tbody><tr><td><button class="inspect" data-segment="0" disabled style="--path-color:#42dcc8"><span class="dot" aria-hidden="true"></span><span class="regime">Regime 1</span><span>1 to 90/139</span><span class="sr-only"> retained duration, inspect interval</span></button></td><td>13,000</td><td>278,000</td><td class="table-path">test (3.11, windows-11-arm) <span class="job-key">(test-3.11-windows-11-arm)</span> &rarr; coveralls-finish</td></tr>
+<tr aria-current="true"><td><button class="inspect" data-segment="1" disabled style="--path-color:#ffb16c"><span class="dot" aria-hidden="true"></span><span class="regime">Regime 2</span><span>90/139 to 0</span><span class="sr-only"> retained duration, inspect interval</span></button></td><td>193,000</td><td>0</td><td class="table-path">test (3.11, windows-latest) <span class="job-key">(test-3.11-windows-latest)</span> &rarr; coveralls-finish</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -267,9 +283,20 @@ const canvas = document.getElementById("curve");
 const slider = document.getElementById("factor");
 const presets = document.getElementById("presets");
 const switchPicker = document.getElementById("switch-point");
-const pathList = document.getElementById("path");
-const pathSummary = document.getElementById("path-summary");
-const pathToggle = document.getElementById("toggle-path");
+const primaryPath = {
+  list: document.getElementById("path"),
+  summary: document.getElementById("path-summary"),
+  toggle: document.getElementById("toggle-path"),
+  toggleLabel: "full path",
+};
+const tiedPath = {
+  list: document.getElementById("tied-path"),
+  summary: document.getElementById("tied-path-summary"),
+  toggle: document.getElementById("toggle-tied-path"),
+  toggleLabel: "tied path",
+};
+const tiedWitness = document.getElementById("tied-witness");
+const tiedPathCount = document.getElementById("tied-path-count");
 const boundary = document.getElementById("boundary");
 const pathCount = document.getElementById("path-count");
 const durationAxis = document.getElementById("duration-axis");
@@ -345,10 +372,9 @@ const intervalButtons = Array.from(document.querySelectorAll("button[data-segmen
 const intervalRows = intervalButtons.map((button) => button.closest("tr"));
 let selected = [1n, 2n];
 let activeIndex = -1;
+let tiedIndex = -1;
 let activePreset = presets.querySelector('[aria-pressed="true"]');
 let activeRow = document.querySelector('tr[aria-current="true"]');
-let pathExpanded = false;
-let variableTimes = [];
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -356,6 +382,10 @@ function setText(element, text) {
 
 function witnessLength(segment) {
   return data.path_prefix.length + segment.path.length;
+}
+
+function jobCountLabel(count) {
+  return numberFormat.format(count) + (count === 1 ? " job" : " jobs");
 }
 
 function witnessSummary(segment, count, jobCount) {
@@ -528,40 +558,59 @@ function addPathRow(fragment, id, job) {
   return time;
 }
 
-function updatePathVisibility(active, show, reuseInitialRows = false) {
-  variableTimes = [];
+function updatePathVisibility(witness, segment, show, reuseInitialRows = false) {
+  const { list, summary, toggle, toggleLabel } = witness;
+  witness.variableTimes = [];
   if (show) {
     const fragment = reuseInitialRows ? null : document.createDocumentFragment();
-    const path = data.path_prefix.concat(active.path);
+    const path = data.path_prefix.concat(segment.path);
     for (const [index, id] of path.entries()) {
       const job = data.jobs[id];
       const duration = BigInt(job.duration);
-      const time = fragment ? addPathRow(fragment, id, job) : pathList.children[index].lastElementChild;
-      if (job.target && duration !== 0n) variableTimes.push([time, duration]);
+      const time = fragment ? addPathRow(fragment, id, job) : list.children[index].lastElementChild;
+      if (job.target && duration !== 0n) witness.variableTimes.push([time, duration]);
       else if (fragment) time.textContent = durationText(duration, 1n);
     }
     if (fragment) {
-      pathList.replaceChildren(fragment);
-      pathList.scrollTop = 0;
+      list.replaceChildren(fragment);
+      list.scrollTop = 0;
     }
-  } else if (pathList.firstElementChild) {
-    pathList.replaceChildren();
+  } else if (list.firstElementChild) {
+    list.replaceChildren();
   }
-  const longPath = witnessLength(active) > data.inline_path_limit;
-  pathExpanded = show;
-  pathList.hidden = !show;
-  pathSummary.hidden = !longPath || show;
-  pathToggle.hidden = !longPath;
-  pathToggle.setAttribute("aria-expanded", String(longPath && show));
-  setText(pathToggle, show && longPath ? "Hide full path" : "Show full path");
+  const longPath = witnessLength(segment) > data.inline_path_limit;
+  list.hidden = !show;
+  summary.hidden = !longPath || show;
+  toggle.hidden = !longPath;
+  toggle.setAttribute("aria-expanded", String(longPath && show));
+  setText(toggle, (show && longPath ? "Hide " : "Show ") + toggleLabel);
 }
 
-function updatePathTimes([a, b]) {
+function updatePathTimes({ variableTimes }, [a, b]) {
   const formattedTimes = new Map();
   for (const [time, duration] of variableTimes) {
     if (!formattedTimes.has(duration)) formattedTimes.set(duration, durationText(duration * a, b));
     setText(time, formattedTimes.get(duration));
   }
+}
+
+function updateTiedWitness(nextIndex, initial) {
+  if (nextIndex === tiedIndex) return;
+  tiedIndex = nextIndex;
+  tiedWitness.hidden = tiedIndex < 0;
+  if (tiedWitness.hidden) {
+    tiedPath.list.replaceChildren();
+    tiedPath.variableTimes = [];
+    return;
+  }
+  const tied = segments[tiedIndex];
+  const count = witnessLength(tied);
+  const jobCount = jobCountLabel(count);
+  setText(tiedPathCount, "Regime " + tied.regime + " · " + jobCount);
+  setText(tiedPath.summary, witnessSummary(tied, count, jobCount));
+  tiedPath.list.style.setProperty("--path-color", tied.color);
+  updatePathVisibility(tiedPath, tied, count <= data.inline_path_limit, initial);
+  updatePathTimes(tiedPath, selected);
 }
 
 function update(point) {
@@ -573,16 +622,16 @@ function update(point) {
     && compare(point, segment.hi) <= 0);
   const active = segments[nextIndex];
   const count = witnessLength(active);
-  const jobCount = numberFormat.format(count) + (count === 1 ? " job" : " jobs");
+  const jobCount = jobCountLabel(count);
   const summary = witnessSummary(active, count, jobCount);
   if (activeIndex !== nextIndex) {
     activeIndex = nextIndex;
-    setText(pathSummary, summary);
+    setText(primaryPath.summary, summary);
     setText(pathCount, "Regime " + active.regime + " · " + jobCount);
-    pathList.style.setProperty("--path-color", active.color);
-    updatePathVisibility(active, count <= data.inline_path_limit, initial);
+    primaryPath.list.style.setProperty("--path-color", active.color);
+    updatePathVisibility(primaryPath, active, count <= data.inline_path_limit, initial);
   }
-  updatePathTimes(point);
+  updatePathTimes(primaryPath, point);
 
   const numerator = durationNumerator(active, point);
   const modeled = durationText(numerator, b);
@@ -611,6 +660,7 @@ function update(point) {
     setText(boundary, "Path switch at " + fractionText(point)
       + ". Regimes " + active.regime + " and " + segments[activeIndex + 1].regime + " tie at this point.");
   }
+  updateTiedWitness(isSwitch ? activeIndex + 1 : -1, initial);
   const nextPreset = presetButtons.get(fractionText(point));
   if (activePreset !== nextPreset) {
     activePreset?.setAttribute("aria-pressed", "false");
@@ -624,7 +674,8 @@ function update(point) {
     activeRow = nextRow;
   }
   setText(document.getElementById("live"), setting + ". Modeled duration " + modeled
-    + ". Critical path in regime " + active.regime + ", " + summary + ".");
+    + ". Critical path in regime " + active.regime + ", " + summary + "."
+    + (isSwitch ? " " + boundary.textContent : ""));
   drawCurve();
 }
 
@@ -641,14 +692,19 @@ for (const button of intervalButtons) {
   });
 }
 slider.addEventListener("input", () => update(fraction(BigInt(slider.value), 1000n)));
-pathToggle.addEventListener("click", () => {
-  updatePathVisibility(segments[activeIndex], !pathExpanded);
-  updatePathTimes(selected);
+primaryPath.toggle.addEventListener("click", () => {
+  updatePathVisibility(primaryPath, segments[activeIndex], primaryPath.list.hidden);
+  updatePathTimes(primaryPath, selected);
 });
+tiedPath.toggle.addEventListener("click", () => {
+  updatePathVisibility(tiedPath, segments[tiedIndex], tiedPath.list.hidden);
+  updatePathTimes(tiedPath, selected);
+});
+update(selected);
+new ResizeObserver(drawCurve).observe(canvas.parentElement);
+for (const button of intervalButtons) button.disabled = false;
 presets.hidden = false;
 slider.disabled = false;
-new ResizeObserver(drawCurve).observe(canvas.parentElement);
-update(selected);
 </script>
 </body>
 </html>

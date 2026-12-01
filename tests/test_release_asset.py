@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -31,7 +32,7 @@ def test_release_archive_is_deterministic_and_contains_two_verified_reports(tmp_
     assert first.read_bytes() == second.read_bytes()
     expected = {
         "LICENSE", "README.txt", "black/plan.json", "black/capture.json", "black/replay.json",
-        "black/provenance.json",
+        "black/provenance.json", "black/upstream/test.yml", "black/upstream/LICENSE",
     }
     for case in ("demo", "black"):
         expected.update(f"{case}/{name}" for name in ("report.html", "workflow.json", "certificate.json"))
@@ -53,8 +54,13 @@ def test_release_archive_is_deterministic_and_contains_two_verified_reports(tmp_
             assert '<link rel="stylesheet"' not in report
 
         evidence = json.loads(archive.read("black/replay.json"))
-        for field, name in (("plan_sha256", "plan.json"), ("capture_sha256", "capture.json")):
+        for field, name in (
+            ("plan_sha256", "plan.json"), ("capture_sha256", "capture.json"),
+            ("pinned_workflow_sha256", "upstream/test.yml"),
+        ):
             assert evidence[field] == sha256(archive.read(f"black/{name}")).hexdigest()
+        upstream = ROOT / "examples" / "real-actions" / "upstream"
+        assert archive.read("black/upstream/LICENSE") == (upstream / "LICENSE").read_bytes()
         workflow = parse_workflow(json.loads(archive.read("black/workflow.json")))
         provenance = parse_actions_provenance(workflow, json.loads(archive.read("black/provenance.json")))
         assert provenance["observed_span_ms"] == 295_000
@@ -63,6 +69,22 @@ def test_release_archive_is_deterministic_and_contains_two_verified_reports(tmp_
         black = black_html.decode("utf-8")
         assert "<title>Black CI on Windows ARM" in black
         assert "291 s" in black and "193 s" in black and "90/139" in black
+
+
+def test_black_comparison_rejects_a_stale_readme(tmp_path):
+    comparison = ROOT / "examples" / "real-actions" / "comparison"
+    stale = tmp_path / "README.md"
+    text = (comparison / "README.md").read_text(encoding="utf-8")
+    stale.write_text(text.replace("| 46072515738 | 295 |", "| 46072515738 | 296 |"), encoding="utf-8")
+    command = [sys.executable, str(comparison / "compare.py"), "--check"]
+    for readme, expected in ((comparison / "README.md", 0), (stale, 1)):
+        result = subprocess.run(
+            [*command, str(readme)], cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT)},
+            capture_output=True, text=True, check=False,
+        )
+        assert result.returncode == expected, result.stdout + result.stderr
+        if expected:
+            assert "table differs" in result.stderr
 
 
 def test_failed_release_asset_replacement_leaves_existing_asset_intact(tmp_path, monkeypatch):

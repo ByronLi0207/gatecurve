@@ -43,6 +43,25 @@ def _path_summary(path) -> str:
     return f"{len(path):,} jobs from {path[0]} to {path[-1]}"
 
 
+def _job_count(path) -> str:
+    return f"{len(path):,} job" + ("s" if len(path) != 1 else "")
+
+
+def _initial_path_rows(path, jobs, labels, selected) -> str:
+    if len(path) > INLINE_PATH_LIMIT:
+        return ""
+    rows = []
+    for job_id in path:
+        job = jobs[job_id]
+        duration = job.duration_ms * selected if job.target else job.duration_ms
+        label = labels.get(job_id)
+        name = html.escape(label or job_id)
+        key = f'<small class="job-key">ID: {html.escape(job_id)}</small>' if label else ""
+        tag = '<small>Targeted</small>' if job.target else ""
+        rows.append(f"<li><span>{name}{key}{tag}</span><strong>{_format_duration(duration)}</strong></li>")
+    return "\n".join(rows)
+
+
 def _table_witness(path, labels) -> str:
     if len(path) > INLINE_PATH_LIMIT:
         return html.escape(_path_summary(path))
@@ -56,6 +75,14 @@ def _table_witness(path, labels) -> str:
 
 def _switch_label(point: Fraction) -> str:
     return f"{point} remaining · {1 / point}× speedup"
+
+
+def _floor_setting(segment: Segment) -> str:
+    if segment.targeted_ms:
+        return "Reached only at zero time"
+    if segment.hi == 1:
+        return "Reached at baseline (1×)"
+    return f"Floor starts at {1 / segment.hi}×"
 
 
 def _switch_picker(points: list[Fraction], selected: Fraction) -> str:
@@ -78,6 +105,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
     selected = Fraction(1, 2)
     active_index = next(index for index, segment in enumerate(chart_segments) if segment.lo <= selected <= segment.hi)
     active = chart_segments[active_index]
+    tied = chart_segments[active_index + 1] if active.lo == selected else None
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     current = active.fixed_ms + selected * active.targeted_ms
     jobs = {job.id: job for job in workflow.jobs}
@@ -87,6 +115,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
     }
     path_prefix = _shared_prefix([segment.path for segment in chart_segments])
     long_active = len(active.path) > INLINE_PATH_LIMIT
+    long_tied = tied is not None and len(tied.path) > INLINE_PATH_LIMIT
 
     table_rows = []
     data_segments = []
@@ -107,7 +136,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         job_path = _table_witness(segment.path, job_labels)
         current_row = ' aria-current="true"' if segment is active else ""
         table_rows.append(
-            f'<tr{current_row}><td><button class="inspect" data-segment="{index}" '
+            f'<tr{current_row}><td><button class="inspect" data-segment="{index}" disabled '
             f'style="--path-color:{color}"><span class="dot" aria-hidden="true"></span>'
             f'<span class="regime">Regime {regime}</span>'
             f'<span>{segment.hi} to {segment.lo}</span>'
@@ -115,17 +144,6 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
             f"<td>{segment.fixed_ms:,}</td><td>{segment.targeted_ms:,}</td>"
             f'<td class="table-path">{job_path}</td></tr>'
         )
-
-    initial_jobs = []
-    if not long_active:
-        for job_id in active.path:
-            job = jobs[job_id]
-            duration = job.duration_ms * selected if job.target else job.duration_ms
-            label = job_labels.get(job_id)
-            name = html.escape(label or job_id)
-            key = f'<small class="job-key">ID: {html.escape(job_id)}</small>' if label else ""
-            tag = '<small>Targeted</small>' if job.target else ""
-            initial_jobs.append(f"<li><span>{name}{key}{tag}</span><strong>{_format_duration(duration)}</strong></li>")
 
     job_data = {}
     for job in sorted(workflow.jobs, key=lambda job: job.id):
@@ -162,7 +180,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         )
 
     boundary = ""
-    if active_index < switch_count and active.lo == selected:
+    if tied is not None:
         boundary = f"Path switch at {selected}. Regimes {active_index + 1} and {active_index + 2} tie at this point."
 
     return Template(assets.joinpath("report.html").read_text(encoding="utf-8")).substitute(
@@ -179,14 +197,21 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         current=_format_duration(current),
         savings=_format_duration(baseline - current),
         floor=format_seconds(segments[0].fixed_ms),
-        path="\n".join(initial_jobs),
+        floor_setting=_floor_setting(segments[0]),
+        path=_initial_path_rows(active.path, jobs, job_labels, selected),
         path_hidden=" hidden" if long_active else "",
         path_summary=html.escape(_path_summary(active.path)) if long_active else "",
         summary_hidden="" if long_active else " hidden",
         active_regime=active_index + 1,
-        active_jobs=f"{len(active.path):,} job" + ("s" if len(active.path) != 1 else ""),
+        active_jobs=_job_count(active.path),
         boundary=boundary,
         boundary_hidden="" if boundary else " hidden",
+        tied_count=f"Regime {active_index + 2} · {_job_count(tied.path)}" if tied else "",
+        tied_path=_initial_path_rows(tied.path, jobs, job_labels, selected) if tied else "",
+        tied_path_hidden=" hidden" if not tied or long_tied else "",
+        tied_summary=html.escape(_path_summary(tied.path)) if long_tied else "",
+        tied_summary_hidden="" if long_tied else " hidden",
+        certificate_note_hidden="" if any(len(segment.path) > INLINE_PATH_LIMIT for segment in segments) else " hidden",
         selected_setting=_switch_label(selected) if selected in switch_points else "50% remaining · 2× speedup",
         switch_picker=_switch_picker(switch_points, selected),
         table="\n".join(table_rows),

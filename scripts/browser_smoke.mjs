@@ -35,6 +35,8 @@ try {
   const demo = await openReport(demoPath, { width: 1280, height: 960 });
   assert.equal(await demo.locator("#current").textContent(), "228 s");
   assert.match(await demo.locator("#savings").textContent(), /122 s saved/);
+  assert.equal(await demo.locator(".floor-setting").textContent(), "Floor starts at 5×");
+  assert.equal(await demo.locator("#tied-witness").isVisible(), false);
   const slider = demo.locator("#factor");
   const mainPoints = await demo.locator("#presets button").evaluateAll((buttons) => buttons.map((button) => button.dataset.point));
   assert.deepEqual(mainPoints, ["1", "1/2", "0"]);
@@ -55,9 +57,15 @@ try {
   assert.equal(await demo.locator("#current").textContent(), "200 s");
   assert.equal(await demo.locator("#fraction").textContent(), "1/5 remaining · 5× speedup");
   assert.match(await demo.locator("#boundary").textContent(), /Path switch at 1\/5\. Regimes 3 and 4 tie/);
+  assert.equal(await demo.locator("#tied-witness").isVisible(), true);
+  assert.match(await demo.locator("#path").textContent(), /docs-build/);
+  assert.match(await demo.locator("#tied-path").textContent(), /security-scan/);
+  assert.match(await demo.locator("#live").textContent(), /Regimes 3 and 4 tie/);
   await demo.locator('button[data-segment="3"]').click();
   assert.match(await demo.locator("#path-count").textContent(), /^Regime 4 ·/);
   assert.equal(await demo.locator("#boundary").isVisible(), false);
+  assert.equal(await demo.locator("#tied-witness").isVisible(), false);
+  assert.equal(await demo.locator("#tied-path > li").count(), 0);
   assert.equal(await switchPicker.inputValue(), "");
   await demo.close();
 
@@ -75,6 +83,7 @@ try {
     await preset.click();
     assert.match(await half.locator("#boundary").textContent(), /Regimes 1 and 2 tie/);
     assert.deepEqual(await half.locator("#path strong").allTextContents(), ["1/2 ms", "1/2 ms"]);
+    assert.deepEqual(await half.locator("#tied-path strong").allTextContents(), ["0.001 s"]);
     assert.deepEqual(await half.evaluate(() => Array.from(window.axisLabels)),
       ["0.001", "0.00125", "0.0015", "0.00175", "0.002"]);
     await half.close();
@@ -92,9 +101,19 @@ try {
     assert.equal(await dense.locator("#fraction").textContent(), "1/96 remaining · 96× speedup");
     assert.match(await dense.locator("#boundary").textContent(), /Regimes 95 and 96 tie/);
     assert.equal(await dense.locator("#path > li").count(), 0);
+    assert.equal(await dense.locator("#tied-path > li").count(), 0);
+    assert.match(await dense.locator("#tied-path-summary").textContent(), /target-0/);
     await dense.getByRole("button", { name: "Show full path" }).press("Enter");
     assert.equal(await dense.locator("#path > li").count(), 258);
     assert.match(await dense.locator("#path > li").last().textContent(), /target-1/);
+    assert.equal(await dense.locator("#tied-path > li").count(), 0);
+    await dense.getByRole("button", { name: "Show tied path" }).press("Enter");
+    assert.equal(await dense.locator("#tied-path > li").count(), 258);
+    assert.match(await dense.locator("#tied-path > li").last().textContent(), /target-0/);
+    assert.equal(await dense.locator("#path > li").count(), 258);
+    await dense.getByRole("button", { name: "Baseline" }).click();
+    assert.equal(await dense.locator("#tied-path > li").count(), 0);
+    assert.equal(await dense.locator("#tied-witness").isVisible(), false);
     await dense.close();
   }
   if (sevenRegimesPath) {
@@ -124,6 +143,12 @@ try {
     await seven.close();
   }
   if (nearCapPath) {
+    const staticReport = await browser.newPage({ javaScriptEnabled: false, offline: true });
+    await staticReport.goto(pathToFileURL(resolve(nearCapPath)).href);
+    assert.equal(await staticReport.locator("#factor").isDisabled(), true);
+    assert.equal(await staticReport.getByRole("button", { name: /^Regime 1\b/ }).isDisabled(), true);
+    assert.equal(await staticReport.getByText("For full witness paths, see", { exact: false }).isVisible(), true);
+    await staticReport.close();
     const nearCap = await openReport(nearCapPath, { width: 1280, height: 960 });
     const rows = nearCap.locator("#path > li");
     assert.equal(await rows.count(), 0);
@@ -179,7 +204,7 @@ try {
   }
   assert.deepEqual(errors, [], "The standalone reports must load without browser errors");
   assert.equal(requests.every((url) => url.startsWith("file:") || url.startsWith("data:")), true);
-  console.log("Offline report browser smoke passed (keyboard, exact switch, interval, mobile)" +
+  console.log("Offline report browser smoke passed (keyboard, exact switch with both witnesses, interval, mobile)" +
     (halfSwitchPath ? "; fractional milliseconds and tick labels passed" : "") +
     (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") +
     (nearCapPath ? "; 10,000 witness rows reused with a short announcement" : "") +

@@ -19,6 +19,10 @@
 - Replay Black from paired import snapshots, add optional report digest verification, and bundle the Black capture, reviewed plan, timing sidecar, and source digests with the offline reports.
 - Compare three successful Black attempts with identical pinned workflow contents and reproduce the exact model cutoffs offline.
 - Add a standalone demo HTML download and a keyboard-accessible exact switch menu for dense reports. Measure full CLI publication time and disk output for a 179,838-edge, 24-regime workload.
+- Validate Actions job pages before caching and refetch malformed cached pages on retry.
+- Separate analysis snapshots from Actions imports, read existing pointers, and document safe generation cleanup.
+- Bundle the pinned Black workflow and its upstream MIT license. Test the reviewed graph against the source and check the published comparison table in CI.
+- Show how much speedup reaches the floor and present both tied witnesses at an exact switch. Document the four-job example's expected output and the YAML dependency.
 
 ## 0.1.0 - 2026-12-01
 

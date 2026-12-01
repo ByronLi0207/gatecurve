@@ -54,6 +54,10 @@ ZIP_MEMBERS = {"LICENSE", "README.txt"} | {
     for folder in ("black", "demo")
     for name in ("workflow.json", "certificate.json", "report.html")
 }
+ZIP_REPLAY_MEMBERS = ZIP_MEMBERS | {
+    "black/plan.json", "black/capture.json", "black/replay.json", "black/provenance.json",
+}
+ZIP_CURRENT_MEMBERS = ZIP_REPLAY_MEMBERS | {"black/upstream/test.yml", "black/upstream/LICENSE"}
 DEVELOPMENT_NOTE = (
     "## Development note\n\n"
     "This project was developed with AI coding assistants under the author's direction; "
@@ -168,10 +172,7 @@ def main():
                 for name in names:
                     record(f"{label}: ZIP member name", findings(name, private_terms))
                 members = set(names)
-                current_members = ZIP_MEMBERS | {
-                    "black/plan.json", "black/capture.json", "black/replay.json", "black/provenance.json",
-                }
-                allowed_members = (ZIP_MEMBERS, current_members) if historical else (current_members,)
+                allowed_members = (ZIP_MEMBERS, ZIP_REPLAY_MEMBERS, ZIP_CURRENT_MEMBERS) if historical else (ZIP_CURRENT_MEMBERS,)
                 if len(names) != len(members) or members not in allowed_members:
                     errors.append(f"{label}: unexpected or duplicate ZIP members")
                     return

@@ -1,5 +1,8 @@
 """Compare three Black pushes using the same reviewed timing model."""
 
+import argparse
+import sys
+from difflib import unified_diff
 from fractions import Fraction
 from pathlib import Path
 
@@ -15,15 +18,15 @@ def seconds(value):
     return str(Fraction(value) / 1000)
 
 
-def main():
+def table():
     plan = read_json(HERE.parent / "plan.json")
     captures = (
         HERE / "capture-45524587923.json",
         HERE.parent / "capture.json",
         HERE / "capture-46689770059.json",
     )
-    print("| Run | Observed span (s) | Modeled baseline (s) | Floor (s) | Floor starts at | Baseline witness | Floor witness |")
-    print("| --- | ---: | ---: | ---: | ---: | --- | --- |")
+    yield "| Run | Observed span (s) | Modeled baseline (s) | Floor (s) | Floor starts at | Baseline witness | Floor witness |"
+    yield "| --- | ---: | ---: | ---: | ---: | --- | --- |"
     for path in captures:
         capture = read_json(path)
         workflow, provenance = import_actions_with_provenance(plan, capture)
@@ -40,8 +43,25 @@ def main():
             " -> ".join(baseline.path),
             " -> ".join(floor.path),
         )
-        print("| " + " | ".join(values) + " |")
+        yield "| " + " | ".join(values) + " |"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", type=Path, metavar="README", help="compare the generated table against a README")
+    options = parser.parse_args()
+    generated = list(table())
+    print("\n".join(generated))
+    if options.check is not None:
+        published = [line for line in options.check.read_text(encoding="utf-8").splitlines() if line.startswith("|")]
+        if published != generated:
+            print("Black comparison table differs from the published README:", file=sys.stderr)
+            for line in unified_diff(published, generated, fromfile="README", tofile="replay", lineterm=""):
+                print(line, file=sys.stderr)
+            return 1
+        print("Verified the three-run Black comparison table against the README.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

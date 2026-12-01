@@ -31,7 +31,7 @@
     <section class="metrics" aria-label="Pipeline duration metrics">
       <div class="metric"><h2>Modeled baseline</h2><strong>$baseline</strong><span>Original job durations</span>$observed_span</div>
       <div class="metric featured"><h2>Modeled duration</h2><strong id="current">$current</strong><span id="savings">$savings saved against baseline</span></div>
-      <div class="metric"><h2>Zero-time limit</h2><strong>$floor</strong><span>Targeted jobs take zero time</span></div>
+      <div class="metric"><h2>Zero-time limit</h2><strong>$floor</strong><span class="floor-setting">$floor_setting</span></div>
     </section>
 
     <div class="workspace">
@@ -70,14 +70,23 @@
           $path
         </ol>
         <p id="boundary" class="boundary"$boundary_hidden>$boundary</p>
+        <section class="tied-witness" id="tied-witness" aria-labelledby="tied-path-count"$boundary_hidden>
+          <h3 id="tied-path-count" class="unit">$tied_count</h3>
+          <p id="tied-path-summary" class="path-summary"$tied_summary_hidden>$tied_summary</p>
+          <button id="toggle-tied-path" class="preset path-toggle" type="button" aria-controls="tied-path" aria-expanded="false" hidden>Show tied path</button>
+          <ol class="path" id="tied-path"$tied_path_hidden>$tied_path</ol>
+        </section>
         <output id="live" class="sr-only" aria-live="polite"></output>
       </section>
     </div>
 
     <section class="panel intervals" aria-labelledby="interval-title">
       <div class="panel-header">
-        <div><h2 id="interval-title">Exact intervals</h2>
-          <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p></div>
+        <div>
+          <h2 id="interval-title">Exact intervals</h2>
+          <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p>
+          <p$certificate_note_hidden>For full witness paths, see <code>certificate.json</code> in the report snapshot.</p>
+        </div>
       </div>
       <div class="table-wrap" role="region" aria-label="Exact intervals table" tabindex="0">
         <table>

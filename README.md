@@ -23,13 +23,13 @@ The command prints the report, workflow, and certificate paths from one pinned s
 python -m gatecurve verify --output-dir build/demo --check-report
 ```
 
-Verification recomputes the certificate against the normalized workflow. `--check-report` also checks the HTML bytes against the snapshot digest.
+The verifier checks the saved certificate against the normalized workflow, including independent longest-path calculations at each interval endpoint. `--check-report` also checks the HTML bytes against the snapshot digest.
 
 For the test suite, install the test extra in a virtual environment and run `python -m pytest -q`. [Test setup](CONTRIBUTING.md)
 
 ## Install
 
-The CLI uses the Python standard library at runtime. From a checkout:
+The base install and its demo, analysis, JSON import, and verification commands use the Python standard library. Public Actions capture and YAML-backed drafting use PyYAML through the optional `actions` extra. From a checkout:
 
 ```sh
 python -m venv .venv
@@ -60,6 +60,8 @@ gatecurve analyze workflow.json --output-dir build/report --title "Release pipel
 gatecurve verify --output-dir build/report
 ```
 
+Open `build/report/report.html` to see a **220 s** baseline, a **160 s** floor, and one exact switch at **1.5×** (`2/3` retained duration). At that switch, the `build` and `test` chain ties with `scan` before the final `release` job.
+
 Omitted `needs` and `target` default to `[]` and `false`. The positive-width regimes cover exactly `[0, 1]` in retained duration. Here `1` keeps the original timing, `1/2` doubles speed, and `0` models the zero-time limit. Each region reports a witness job path, its unscaled and targeted durations, and exact rational interval bounds. At a switch the adjacent witnesses tie. A shared output directory also has a `current.json` pointer. Read it once to use the report, workflow, and certificate from one snapshot while another run writes to the directory. [Read a published snapshot](docs/method.md#read-a-published-snapshot)
 
 ### Replay Black's CI run
@@ -86,7 +88,7 @@ The model suggests capping work on that one matrix job once it saves 98 seconds.
 
 ### Build the offline report archive
 
-From the checkout, generate a ZIP containing both reports, their normalized workflows and verified certificates, and the Black capture, reviewed plan, timing sidecar, and source digests.
+From the checkout, generate a ZIP containing both reports, their normalized workflows and verified certificates, and the Black capture, reviewed plan, timing sidecar, source digests, and pinned upstream workflow with its MIT license.
 
 ```sh
 python -m scripts.build_release_asset
