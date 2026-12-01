@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:,">
+  <title>Black CI on Windows ARM · Gatecurve</title>
+  <style>:root {
+  color-scheme: dark;
+  font: 15px/1.5 Inter, "Segoe UI", system-ui, sans-serif;
+  background: #10141c;
+  color: #eff3f9;
+  --muted: #aeb9cc;
+  --rule: #303a4d;
+  --panel: #171e2b;
+  --accent: #80ead8;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { width: min(1360px, calc(100% - 88px)); margin: auto; }
+h1, h2, p, dl, dd { margin: 0; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 67px;
+  border-bottom: 1px solid var(--rule);
+}
+.brand { font-size: 1.1rem; font-weight: 750; letter-spacing: -.025em; }
+.brand-mark {
+  color: #102220;
+  background: #68e6d3;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  font-size: 1.6rem;
+  line-height: 1;
+  margin-right: 7px;
+  vertical-align: -2px;
+}
+.mast-note, .unit, .inventory dt, .metric h2 {
+  font: .75rem var(--mono);
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+
+.intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 34px 0 25px;
+}
+h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-height: 1.06; overflow-wrap: anywhere; }
+.intro p { color: var(--muted); font-size: clamp(.93rem, 1.35vw, 1.12rem); margin-top: 10px; }
+.inventory { display: flex; gap: 22px; align-items: end; flex: none; }
+.inventory > div { border-left: 1px solid var(--rule); padding-left: 16px; }
+.inventory dd { font: 600 1.48rem var(--mono); margin-top: 7px; }
+
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 15px; }
+.metric {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 14px 17px;
+  background: var(--panel);
+  min-width: 0;
+}
+.metric.featured { background: #16302f; border-color: #36655e; }
+.metric strong { font-size: clamp(1.5rem, 3.35vw, 2.65rem); font-weight: 690; line-height: 1.1; letter-spacing: -.055em; margin: 6px 0; overflow-wrap: anywhere; }
+.metric.featured strong { color: var(--accent); }
+.metric span, .panel-header p, .boundary, footer { color: var(--muted); font-size: .87rem; }
+
+.workspace { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr); gap: 12px; }
+.panel { border: 1px solid var(--rule); background: var(--panel); border-radius: 13px; min-width: 0; }
+.panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 17px 18px 0; }
+.panel-header h2 { font-size: 1.16rem; line-height: 1.2; letter-spacing: -.025em; }
+.panel-header p { margin-top: 5px; }
+.unit { white-space: nowrap; padding-top: 3px; }
+
+.chart { height: clamp(210px, 23vw, 320px); margin: 4px 10px 0; }
+.chart canvas { display: block; width: 100%; height: 100%; }
+.chart-axis { color: var(--muted); text-align: center; font: .78rem var(--mono); margin: 1px 10px 0; }
+.controls { padding: 12px 18px 15px; }
+.control-label { display: flex; justify-content: space-between; gap: 12px; font-size: .88rem; }
+.control-label label { font-weight: 650; }
+.control-label output { color: var(--accent); text-align: right; }
+input[type="range"] { width: 100%; margin: 9px 0 6px; accent-color: #69dfcc; cursor: ew-resize; }
+.presets { display: flex; flex-wrap: wrap; gap: 7px; }
+.preset, .inspect { background: #202a3a; border: 1px solid #3c4960; border-radius: 7px; color: #e4eaf6; }
+.preset { min-height: 34px; padding: 3px 10px; font: .76rem var(--mono); }
+.preset[aria-pressed="true"], .preset:hover, .inspect:hover { background: #28403f; border-color: #66b2a5; }
+
+.path { list-style: none; margin: 14px 18px 0; padding: 0; max-height: 289px; overflow: auto; }
+.path li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 53px; padding: 7px 0; border-top: 1px solid var(--rule); font: .88rem var(--mono); }
+.path li > span { overflow-wrap: anywhere; min-width: 0; }
+.path li::before { content: ""; border-radius: 50%; width: 8px; height: 8px; background: var(--path-color, var(--accent)); flex: none; }
+.path li strong { margin-left: auto; text-align: right; max-width: 66%; overflow-wrap: anywhere; font: 600 .88rem var(--mono); }
+.path small { display: block; color: var(--accent); font-size: .69rem; margin-top: 4px; }
+.boundary { margin: 10px 18px 16px; }
+
+.intervals { margin-top: 15px; }
+.intervals .panel-header { padding-bottom: 12px; }
+.table-wrap { overflow: auto; }
+table { width: 100%; min-width: 650px; border-collapse: collapse; text-align: left; font: .82rem var(--mono); }
+th, td { padding: 11px 14px; border-top: 1px solid var(--rule); }
+th { color: var(--muted); font-weight: 500; }
+td:first-child, th:first-child { padding-left: 18px; }
+tr[aria-current="true"] { background: #1c3033; }
+.inspect { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; padding: 4px 8px; }
+.dot { background: var(--path-color); border-radius: 50%; width: 8px; height: 8px; }
+.regime { padding-right: 7px; border-right: 1px solid #566278; font-weight: 650; }
+.table-path { min-width: 240px; overflow-wrap: anywhere; }
+footer { margin: 17px 0 25px; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 840px) {
+  main { width: calc(100% - 42px); }
+  .workspace { grid-template-columns: 1fr; }
+  .path { margin-bottom: 12px; }
+}
+
+@media (max-width: 520px) {
+  main { width: calc(100% - 26px); }
+  .masthead { min-height: 51px; }
+  .mast-note { display: none; }
+  .intro { align-items: flex-start; flex-direction: column; gap: 16px; padding: 23px 0 18px; }
+  .inventory { gap: 17px; }
+  .inventory > div { padding-left: 10px; }
+  .inventory dd { font-size: 1.2rem; margin-top: 4px; }
+  .metrics { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .metric { padding: 10px 11px; }
+  .metric.featured { order: -1; grid-column: span 2; }
+  .metric span, .panel-header p { font-size: .8rem; }
+  .panel-header { padding: 15px 12px 0; }
+  .panel-header .unit { font-size: .65rem; white-space: normal; text-align: right; }
+  .chart { margin-inline: 4px; }
+  .controls { padding-inline: 12px; }
+  .control-label { font-size: .78rem; flex-wrap: wrap; gap: 4px; }
+  .path { margin-inline: 12px; }
+}
+</style>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span> Gatecurve</div>
+      <span class="mast-note">CI speedup analysis</span>
+    </header>
+
+    <section class="intro" aria-labelledby="report-title">
+      <div>
+        <h1 id="report-title">Black CI on Windows ARM</h1>
+        <p>Speed up selected jobs and see which dependency path sets the finish time.</p>
+      </div>
+      <dl class="inventory">
+        <div><dt>Jobs</dt><dd>28</dd></div>
+        <div><dt>Targeted</dt><dd>1</dd></div>
+        <div><dt>Switches</dt><dd>1</dd></div>
+      </dl>
+    </section>
+
+    <section class="metrics" aria-label="Pipeline duration metrics">
+      <div class="metric"><h2>Modeled baseline</h2><strong>291 s</strong><span>Original job durations</span></div>
+      <div class="metric featured"><h2>Modeled duration</h2><strong id="current">193 s</strong><span id="savings">98 s saved against baseline</span></div>
+      <div class="metric"><h2>Zero-time limit</h2><strong>193 s</strong><span>Targeted jobs take zero time</span></div>
+    </section>
+
+    <div class="workspace">
+      <section class="panel curve-panel" aria-labelledby="curve-title">
+        <div class="panel-header">
+          <div><h2 id="curve-title">Critical path curve</h2><p>Numbers identify regimes in the exact interval table.</p></div>
+          <span id="duration-axis" class="unit">Pipeline duration (s)</span>
+        </div>
+        <div class="chart"><canvas id="curve" aria-hidden="true"></canvas></div>
+        <div class="chart-axis">Targeted duration remaining</div>
+        <div class="controls">
+          <div class="control-label">
+            <label for="factor">Targeted job durations</label>
+            <output id="fraction" for="factor">50% remaining · 2× speedup</output>
+          </div>
+          <input id="factor" type="range" min="0" max="1000" value="500" dir="rtl" disabled
+            aria-describedby="fraction">
+          <div id="presets" class="presets" aria-label="Exact retained fractions" hidden>
+            <button class="preset" data-point="1" aria-pressed="false">Baseline</button>
+            <button class="preset" data-point="1/2" aria-pressed="true">2×</button>
+            <button class="preset" data-point="90/139" aria-pressed="false">90/139</button>
+            <button class="preset" data-point="0" aria-pressed="false">Zero time</button>
+          </div>
+          <noscript><p>The interval table below contains the exact results.</p></noscript>
+        </div>
+      </section>
+
+      <section class="panel path-panel" aria-labelledby="path-title">
+        <div class="panel-header">
+          <div><h2 id="path-title">Critical path</h2><p>Job times at the selected speedup.</p></div>
+          <span id="path-count" class="unit">Regime 2 · 2 jobs</span>
+        </div>
+        <ol class="path" id="path">
+          <li><span>test-3.11-windows-latest </span><strong>180 s</strong></li>
+<li><span>coveralls-finish </span><strong>13 s</strong></li>
+        </ol>
+        <p id="boundary" class="boundary" hidden></p>
+        <output id="live" class="sr-only" aria-live="polite"></output>
+      </section>
+    </div>
+
+    <section class="panel intervals" aria-labelledby="interval-title">
+      <div class="panel-header">
+        <div><h2 id="interval-title">Exact intervals</h2>
+          <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p></div>
+      </div>
+      <div class="table-wrap" role="region" aria-label="Exact intervals table" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Regime / retained fraction</th><th scope="col">Fixed (ms)</th>
+            <th scope="col">Targeted (ms)</th><th scope="col">Witness path</th></tr></thead>
+          <tbody><tr><td><button class="inspect" data-segment="0" style="--path-color:#42dcc8"><span class="dot" aria-hidden="true"></span><span class="regime">Regime 1</span><span>1 to 90/139</span><span class="sr-only"> retained duration, inspect interval</span></button></td><td>13,000</td><td>278,000</td><td class="table-path">test-3.11-windows-11-arm &rarr; coveralls-finish</td></tr>
+<tr aria-current="true"><td><button class="inspect" data-segment="1" style="--path-color:#ffb16c"><span class="dot" aria-hidden="true"></span><span class="regime">Regime 2</span><span>90/139 to 0</span><span class="sr-only"> retained duration, inspect interval</span></button></td><td>193,000</td><td>0</td><td class="table-path">test-3.11-windows-latest &rarr; coveralls-finish</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>Gatecurve assumes stable durations and unlimited runners. Estimates cover the declared job dependencies.</footer>
+  </main>
+  <script id="gatecurve-data" type="application/json">{"segments":[{"lo":"90/139","hi":"1","fixed":"13000","targeted":"278000","path":["test-3.11-windows-11-arm","coveralls-finish"],"color":"#42dcc8","regime":1},{"lo":"0","hi":"90/139","fixed":"193000","targeted":"0","path":["test-3.11-windows-latest","coveralls-finish"],"color":"#ffb16c","regime":2}],"jobs":{"coveralls-finish":{"duration":"13000","target":false},"test-3.11-macos-latest":{"duration":"122000","target":false},"test-3.11-ubuntu-latest":{"duration":"88000","target":false},"test-3.11-windows-11-arm":{"duration":"278000","target":true},"test-3.11-windows-latest":{"duration":"180000","target":false},"test-3.12-macos-latest":{"duration":"105000","target":false},"test-3.12-ubuntu-latest":{"duration":"99000","target":false},"test-3.12-windows-11-arm":{"duration":"165000","target":false},"test-3.12-windows-latest":{"duration":"124000","target":false},"test-3.13-macos-latest":{"duration":"106000","target":false},"test-3.13-ubuntu-latest":{"duration":"112000","target":false},"test-3.13-windows-11-arm":{"duration":"138000","target":false},"test-3.13-windows-latest":{"duration":"135000","target":false},"test-3.14-macos-latest":{"duration":"61000","target":false},"test-3.14-ubuntu-latest":{"duration":"80000","target":false},"test-3.14-windows-11-arm":{"duration":"115000","target":false},"test-3.14-windows-latest":{"duration":"105000","target":false},"test-3.15-macos-latest":{"duration":"64000","target":false},"test-3.15-ubuntu-latest":{"duration":"79000","target":false},"test-3.15-windows-11-arm":{"duration":"107000","target":false},"test-3.15-windows-latest":{"duration":"105000","target":false},"test-pypy3.12-macos-latest":{"duration":"118000","target":false},"test-pypy3.12-ubuntu-latest":{"duration":"71000","target":false},"test-pypy3.12-windows-latest":{"duration":"177000","target":false},"uvloop-macos-latest":{"duration":"17000","target":false},"uvloop-ubuntu-latest":{"duration":"17000","target":false},"uvloop-windows-11-arm":{"duration":"40000","target":false},"uvloop-windows-latest":{"duration":"38000","target":false}},"baseline":"291000","floor":"193000"}</script>
+  <script>"use strict";
+
+const data = JSON.parse(document.getElementById("gatecurve-data").textContent);
+const canvas = document.getElementById("curve");
+const slider = document.getElementById("factor");
+const presets = document.getElementById("presets");
+const pathList = document.getElementById("path");
+const boundary = document.getElementById("boundary");
+const pathCount = document.getElementById("path-count");
+const durationAxis = document.getElementById("duration-axis");
+const numberFormat = new Intl.NumberFormat("en-US");
+const fractionFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const baseline = BigInt(data.baseline);
+const floor = BigInt(data.floor);
+
+function fraction(numerator, denominator = 1n) {
+  let a = numerator;
+  let b = denominator;
+  while (b !== 0n) {
+    [a, b] = [b, a % b];
+  }
+  return [numerator / a, denominator / a];
+}
+
+function parseFraction(text) {
+  const [a, b = "1"] = text.split("/");
+  return [BigInt(a), BigInt(b)];
+}
+
+function compare([a, b], [c, d]) {
+  const difference = a * d - c * b;
+  if (difference === 0n) return 0;
+  return difference > 0n ? 1 : -1;
+}
+
+function approximate([a, b]) {
+  return Number(a) / Number(b);
+}
+
+function fractionText([a, b]) {
+  return b === 1n ? String(a) : a + "/" + b;
+}
+
+function decimalLabel(amount, places) {
+  const divisor = 10n ** BigInt(places);
+  const whole = numberFormat.format(amount / divisor);
+  const decimal = String(amount % divisor).padStart(places, "0").replace(/0+$/, "");
+  return whole + (decimal ? "." + decimal : "");
+}
+
+function durationText(numerator, denominator) {
+  const [n, d] = fraction(numerator, denominator);
+  if (d === 1n) return decimalLabel(n, 3) + " s";
+  const exact = numberFormat.format(n) + "/" + numberFormat.format(d) + " ms";
+  if (n < d) return exact;
+  let milliseconds = n / d;
+  const remainder = (n % d) * 2n;
+  if (remainder > d || (remainder === d && milliseconds % 2n === 1n)) {
+    milliseconds += 1n;
+  }
+  return "≈ " + decimalLabel(milliseconds, 3) + " s (" + exact + ")";
+}
+
+const segments = data.segments.map((segment) => ({
+  ...segment,
+  lo: parseFraction(segment.lo),
+  hi: parseFraction(segment.hi),
+  fixed: BigInt(segment.fixed),
+  targeted: BigInt(segment.targeted),
+}));
+
+const presetButtons = Array.from(presets.querySelectorAll("button"));
+const intervalButtons = Array.from(document.querySelectorAll("button[data-segment]"));
+let selected = [1n, 2n];
+
+function durationNumerator(segment, [a, b]) {
+  return segment.fixed * b + segment.targeted * a;
+}
+
+function drawCurve() {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const deviceScale = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * deviceScale);
+  canvas.height = Math.round(height * deviceScale);
+  ctx.scale(deviceScale, deviceScale);
+
+  const axisFont = getComputedStyle(document.documentElement).getPropertyValue("--mono");
+  ctx.font = (width < 400 ? "10px " : "12px ") + axisFont;
+  // Subtract exact integers before projection so a large baseline cannot erase
+  // the plotted variation of a small intervention.
+  const span = baseline - floor;
+  const delta = Number(span);
+  const relative = span > 0n && floor >= 1000000000n && span * 10000n < floor;
+  durationAxis.textContent = relative ? "Seconds above zero-time limit" : "Pipeline duration (s)";
+  const domain = Math.max(1, delta);
+  const chartLow = Math.max(-Number(floor), -domain * 0.12);
+  const chartHigh = delta + domain * 0.12;
+  const tickOffsets = span === 0n ? [0n] : [0n, span, span * 2n, span * 3n, span * 4n];
+  const yTicks = tickOffsets.map((quarters) => {
+    const ticksFromZero = relative ? quarters : floor * 4n + quarters;
+    return { offset: Number(quarters) / 4, label: decimalLabel(ticksFromZero * 25n, 5) };
+  });
+  const labelWidth = Math.max(...yTicks.map(({ label }) => ctx.measureText(label).width));
+  const left = Math.ceil(labelWidth + 18);
+  const right = width - 17;
+  const top = 14;
+  const bottom = height - 26;
+  const x = (value) => left + (right - left) * (1 - value);
+  const y = (value) => bottom - (bottom - top) * (value - chartLow) / (chartHigh - chartLow);
+  const at = (segment, point) => {
+    const offset = durationNumerator(segment, point) - floor * point[1];
+    return [x(approximate(point)), y(approximate([offset, point[1]]))];
+  };
+
+  ctx.textBaseline = "middle";
+  for (const { offset, label } of yTicks) {
+    const py = y(offset);
+    ctx.strokeStyle = "#354154";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(left, py);
+    ctx.lineTo(right, py);
+    ctx.stroke();
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#b3bed1";
+    ctx.fillText(label, left - 8, py);
+  }
+
+  for (const value of [1, 0.75, 0.5, 0.25, 0]) {
+    const px = x(value);
+    ctx.strokeStyle = "#2c3749";
+    ctx.beginPath();
+    ctx.moveTo(px, top);
+    ctx.lineTo(px, bottom);
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#b3bed1";
+    ctx.fillText(value * 100 + "%", px, bottom + 14);
+  }
+
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index];
+    const a = at(segment, segment.hi);
+    const b = at(segment, segment.lo);
+    const gradient = ctx.createLinearGradient(0, top, 0, bottom);
+    gradient.addColorStop(0, segment.color + "40");
+    gradient.addColorStop(1, segment.color + "05");
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(a[0], bottom);
+    ctx.lineTo(...a);
+    ctx.lineTo(...b);
+    ctx.lineTo(b[0], bottom);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = segment.color;
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(...a);
+    ctx.lineTo(...b);
+    ctx.stroke();
+  }
+
+  for (const segment of segments.slice(0, -1)) {
+    const [px, py] = at(segment, segment.lo);
+    ctx.beginPath();
+    ctx.arc(px, py, 4.7, 0, 2 * Math.PI);
+    ctx.fillStyle = "#10141c";
+    ctx.fill();
+    ctx.strokeStyle = "#e5edf8";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+
+  for (const segment of segments) {
+    const [ax, ay] = at(segment, segment.hi);
+    const [bx, by] = at(segment, segment.lo);
+    const label = String(segment.regime);
+    const badgeWidth = Math.ceil(ctx.measureText(label).width + 10);
+    if (bx - ax < badgeWidth + 8) continue;
+    const cx = (ax + bx) / 2;
+    const cy = Math.max(8, (ay + by) / 2 - 15);
+    ctx.fillStyle = "#10141c";
+    ctx.fillRect(cx - badgeWidth / 2, cy - 7, badgeWidth, 14);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f7f9fb";
+    ctx.fillText(label, cx, cy);
+  }
+
+  const active = segments.find((segment) => compare(segment.lo, selected) <= 0
+    && compare(selected, segment.hi) <= 0);
+  const [px, py] = at(active, selected);
+  ctx.beginPath();
+  ctx.setLineDash([3, 4]);
+  ctx.moveTo(px, py + 8);
+  ctx.lineTo(px, bottom);
+  ctx.strokeStyle = "#d6e2f2";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+  ctx.arc(px, py, 9, 0, 2 * Math.PI);
+  ctx.fillStyle = "#131c27";
+  ctx.fill();
+  ctx.strokeStyle = "#f7f9fb";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(px, py, 4.2, 0, 2 * Math.PI);
+  ctx.fillStyle = active.color;
+  ctx.fill();
+}
+
+function update(point) {
+  selected = point;
+  const [a, b] = selected;
+  const activeIndex = segments.findIndex((segment) => compare(segment.lo, point) <= 0
+    && compare(point, segment.hi) <= 0);
+  const active = segments[activeIndex];
+  const numerator = durationNumerator(active, point);
+  const modeled = durationText(numerator, b);
+  const savings = durationText(baseline * b - numerator, b);
+  document.getElementById("current").textContent = modeled;
+  document.getElementById("savings").textContent = savings + " saved against baseline";
+
+  const percent = fractionFormat.format(100 * approximate(point));
+  let setting = percent + "% remaining";
+  if (a !== 0n) {
+    const speedup = fractionFormat.format(Number(b) / Number(a));
+    setting += " · " + speedup + "× speedup";
+  }
+  if (compare(point, [BigInt(Math.round(1000 * approximate(point))), 1000n]) !== 0) {
+    setting += " · exact " + fractionText(point);
+  }
+  document.getElementById("fraction").textContent = setting;
+  slider.value = Math.round(1000 * approximate(point));
+  slider.setAttribute("aria-valuetext", setting);
+
+  const nodes = active.path.map((id) => {
+    const job = data.jobs[id];
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = id;
+    if (job.target) {
+      const badge = document.createElement("small");
+      badge.textContent = "Targeted";
+      label.append(badge);
+    }
+    const time = document.createElement("strong");
+    time.textContent = durationText(BigInt(job.duration) * (job.target ? a : b), b);
+    li.append(label, time);
+    return li;
+  });
+  pathList.style.setProperty("--path-color", active.color);
+  pathList.replaceChildren(...nodes);
+  pathCount.textContent = "Regime " + active.regime + " · " + nodes.length
+    + (nodes.length === 1 ? " job" : " jobs");
+
+  const isSwitch = activeIndex + 1 < segments.length && compare(active.lo, point) === 0;
+  boundary.hidden = !isSwitch;
+  if (isSwitch) {
+    boundary.textContent = "Path switch at " + fractionText(point)
+      + ". Regimes " + active.regime + " and " + segments[activeIndex + 1].regime + " tie at this point.";
+  }
+  for (const button of presetButtons) {
+    const pressed = compare(parseFraction(button.dataset.point), point) === 0;
+    button.setAttribute("aria-pressed", String(pressed));
+  }
+  for (const [index, button] of intervalButtons.entries()) {
+    const row = button.closest("tr");
+    if (index === activeIndex) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+  }
+  document.getElementById("live").textContent = setting + ". Modeled duration " + modeled
+    + ". Critical path " + active.path.join(", ") + ".";
+  drawCurve();
+}
+
+for (const button of presetButtons) {
+  button.addEventListener("click", () => update(parseFraction(button.dataset.point)));
+}
+for (const button of intervalButtons) {
+  button.addEventListener("click", () => {
+    const { lo: [a, b], hi: [c, d] } = segments[Number(button.dataset.segment)];
+    update(fraction(a * d + c * b, 2n * b * d));
+  });
+}
+slider.addEventListener("input", () => update(fraction(BigInt(slider.value), 1000n)));
+presets.hidden = false;
+slider.disabled = false;
+new ResizeObserver(drawCurve).observe(canvas.parentElement);
+update(selected);
+</script>
+</body>
+</html>

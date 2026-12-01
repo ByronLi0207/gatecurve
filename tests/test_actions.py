@@ -1,7 +1,11 @@
+from fractions import Fraction
+from pathlib import Path
+
 import pytest
 
 from gatecurve.actions import import_actions
-from gatecurve.core import Job, Workflow
+from gatecurve.core import Job, Workflow, sweep
+from gatecurve.formats import read_json
 
 
 PLAN = {
@@ -135,3 +139,67 @@ def test_import_accepts_zero_and_millisecond_exact_duration_with_microsecond_tim
 def test_import_rejects_invalid_plans(jobs, message):
     with pytest.raises(ValueError, match=message):
         import_actions({"jobs": jobs}, {"total_count": 2, "jobs": [LINT, TESTS]})
+
+
+def test_import_accepts_an_attempt_manifest_with_only_some_row_attempt_fields():
+    pages = [
+        {"total_count": 2, "jobs": [{**TESTS, "run_attempt": 4}]},
+        {"total_count": 2, "jobs": [LINT]},
+    ]
+    capture = {"run_id": 12, "run_attempt": 4, "pages": pages}
+
+    assert import_actions(PLAN, capture) == Workflow(
+        (Job("lint", 3, (), True), Job("tests", 1900, ("lint",), False))
+    )
+
+
+@pytest.mark.parametrize(
+    ("manifest_changes", "test_row_changes", "message"),
+    [
+        ({"run_id": 13}, {}, "manifest run id"),
+        ({}, {"run_attempt": 3}, "manifest run attempt"),
+        ({"run_attempt": 0}, {}, "positive integer"),
+        ({"run_id": True}, {}, "positive integer"),
+        ({"run_number": 10}, {}, "manifest"),
+        ({"pages": {"total_count": 2, "jobs": [LINT, TESTS]}}, {}, "pages"),
+    ],
+)
+def test_import_rejects_invalid_or_conflicting_manifests(manifest_changes, test_row_changes, message):
+    capture = {
+        "run_id": 12,
+        "run_attempt": 4,
+        "pages": [{"total_count": 2, "jobs": [LINT, {**TESTS, **test_row_changes}]}],
+        **manifest_changes,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        import_actions(PLAN, capture)
+
+
+def test_import_rejects_start_before_declared_prerequisite_finishes():
+    overlap = {**TESTS, "started_at": "2026-01-01T16:00:00.001-08:00"}
+    pages = [{"total_count": 2, "jobs": [overlap, LINT]}]
+
+    with pytest.raises(ValueError, match=r"tests.*before.*lint"):
+        import_actions(PLAN, pages)
+
+
+def test_import_accepts_a_start_at_the_same_instant_as_a_prerequisite_finish():
+    just_after = {**TESTS, "started_at": "2026-01-01T16:00:00.002-08:00"}
+
+    actual = import_actions(PLAN, {"total_count": 2, "jobs": [just_after, LINT]})
+
+    assert actual.jobs[1].duration_ms == 2998
+
+
+def test_black_case_switches_between_two_real_matrix_cells():
+    example = Path(__file__).resolve().parents[1] / "examples" / "real-actions"
+    workflow = import_actions(read_json(example / "plan.json"), read_json(example / "capture.json"))
+    plateau, baseline = sweep(workflow)
+
+    assert len(workflow.jobs) == 28
+    assert plateau.hi == baseline.lo == Fraction(90, 139)
+    assert plateau.fixed_ms == 193_000
+    assert baseline.fixed_ms + baseline.targeted_ms == 291_000
+    assert plateau.path == ("test-3.11-windows-latest", "coveralls-finish")
+    assert baseline.path == ("test-3.11-windows-11-arm", "coveralls-finish")

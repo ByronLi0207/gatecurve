@@ -1,0 +1,142 @@
+{
+  "jobs": [
+    {
+      "id": "test-3.11-macos-latest",
+      "name": "test (3.11, macos-latest)"
+    },
+    {
+      "id": "test-3.11-ubuntu-latest",
+      "name": "test (3.11, ubuntu-latest)"
+    },
+    {
+      "id": "test-3.11-windows-11-arm",
+      "name": "test (3.11, windows-11-arm)",
+      "target": true
+    },
+    {
+      "id": "test-3.11-windows-latest",
+      "name": "test (3.11, windows-latest)"
+    },
+    {
+      "id": "test-3.12-macos-latest",
+      "name": "test (3.12, macos-latest)"
+    },
+    {
+      "id": "test-3.12-ubuntu-latest",
+      "name": "test (3.12, ubuntu-latest)"
+    },
+    {
+      "id": "test-3.12-windows-11-arm",
+      "name": "test (3.12, windows-11-arm)"
+    },
+    {
+      "id": "test-3.12-windows-latest",
+      "name": "test (3.12, windows-latest)"
+    },
+    {
+      "id": "test-3.13-macos-latest",
+      "name": "test (3.13, macos-latest)"
+    },
+    {
+      "id": "test-3.13-ubuntu-latest",
+      "name": "test (3.13, ubuntu-latest)"
+    },
+    {
+      "id": "test-3.13-windows-11-arm",
+      "name": "test (3.13, windows-11-arm)"
+    },
+    {
+      "id": "test-3.13-windows-latest",
+      "name": "test (3.13, windows-latest)"
+    },
+    {
+      "id": "test-3.14-macos-latest",
+      "name": "test (3.14, macos-latest)"
+    },
+    {
+      "id": "test-3.14-ubuntu-latest",
+      "name": "test (3.14, ubuntu-latest)"
+    },
+    {
+      "id": "test-3.14-windows-11-arm",
+      "name": "test (3.14, windows-11-arm)"
+    },
+    {
+      "id": "test-3.14-windows-latest",
+      "name": "test (3.14, windows-latest)"
+    },
+    {
+      "id": "test-3.15-macos-latest",
+      "name": "test (3.15, macos-latest)"
+    },
+    {
+      "id": "test-3.15-ubuntu-latest",
+      "name": "test (3.15, ubuntu-latest)"
+    },
+    {
+      "id": "test-3.15-windows-11-arm",
+      "name": "test (3.15, windows-11-arm)"
+    },
+    {
+      "id": "test-3.15-windows-latest",
+      "name": "test (3.15, windows-latest)"
+    },
+    {
+      "id": "test-pypy3.12-macos-latest",
+      "name": "test (pypy3.12, macos-latest)"
+    },
+    {
+      "id": "test-pypy3.12-ubuntu-latest",
+      "name": "test (pypy3.12, ubuntu-latest)"
+    },
+    {
+      "id": "test-pypy3.12-windows-latest",
+      "name": "test (pypy3.12, windows-latest)"
+    },
+    {
+      "id": "uvloop-macos-latest",
+      "name": "uvloop (macos-latest)"
+    },
+    {
+      "id": "uvloop-ubuntu-latest",
+      "name": "uvloop (ubuntu-latest)"
+    },
+    {
+      "id": "uvloop-windows-11-arm",
+      "name": "uvloop (windows-11-arm)"
+    },
+    {
+      "id": "uvloop-windows-latest",
+      "name": "uvloop (windows-latest)"
+    },
+    {
+      "id": "coveralls-finish",
+      "name": "coveralls-finish",
+      "needs": [
+        "test-3.11-macos-latest",
+        "test-3.11-ubuntu-latest",
+        "test-3.11-windows-11-arm",
+        "test-3.11-windows-latest",
+        "test-3.12-macos-latest",
+        "test-3.12-ubuntu-latest",
+        "test-3.12-windows-11-arm",
+        "test-3.12-windows-latest",
+        "test-3.13-macos-latest",
+        "test-3.13-ubuntu-latest",
+        "test-3.13-windows-11-arm",
+        "test-3.13-windows-latest",
+        "test-3.14-macos-latest",
+        "test-3.14-ubuntu-latest",
+        "test-3.14-windows-11-arm",
+        "test-3.14-windows-latest",
+        "test-3.15-macos-latest",
+        "test-3.15-ubuntu-latest",
+        "test-3.15-windows-11-arm",
+        "test-3.15-windows-latest",
+        "test-pypy3.12-macos-latest",
+        "test-pypy3.12-ubuntu-latest",
+        "test-pypy3.12-windows-latest"
+      ]
+    }
+  ]
+}

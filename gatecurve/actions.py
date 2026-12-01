@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 import re
+from typing import Optional
 
 from .core import Job, Workflow
 
@@ -15,24 +17,39 @@ _TIMESTAMP = re.compile(
 )
 
 
+@dataclass(frozen=True)
+class _Timing:
+    start: datetime
+    finish: datetime
+    duration_ms: int
+
+
 def import_actions(workflow: object, jobs_payload: object) -> Workflow:
     """Join explicit dependencies to timings using exact REST job names.
 
     Pass all pages from the same attempt's jobs endpoint, which may omit the
-    attempt number in the response. Job durations use the archived start and
-    completion timestamps and exclude the time spent waiting for a runner.
+    attempt number in the response. A capture manifest records the source run
+    ID and attempt and checks them against row fields where available. Job
+    durations use the archived start and completion timestamps.
     """
     declared = _plan_jobs(workflow)
-    durations = _archive_durations(_archive_rows(jobs_payload))
-    unexpected = sorted(durations.keys() - declared.keys())
-    missing = sorted(declared.keys() - durations.keys())
+    timings = _archive_timings(jobs_payload)
+    unexpected = sorted(timings.keys() - declared.keys())
+    missing = sorted(declared.keys() - timings.keys())
     if unexpected or missing:
         raise ValueError(f"job names did not match exactly (unexpected {unexpected}, missing {missing})")
-    jobs = tuple(
-        Job(job_id, durations[name], needs, target)
+    imported = Workflow(tuple(
+        Job(job_id, timings[name].duration_ms, needs, target)
         for name, (job_id, needs, target) in declared.items()
-    )
-    return Workflow(jobs)
+    ))
+    by_id = {job_id: timings[name] for name, (job_id, _, _) in declared.items()}
+    for job in imported.jobs:
+        for need in job.needs:
+            if by_id[job.id].start < by_id[need].finish:
+                raise ValueError(
+                    f"job {job.id!r} started before its declared prerequisite {need!r} finished"
+                )
+    return imported
 
 
 def _plan_jobs(workflow: object) -> dict[str, tuple[str, tuple[str, ...], bool]]:
@@ -62,8 +79,24 @@ def _plan_jobs(workflow: object) -> dict[str, tuple[str, tuple[str, ...], bool]]
     return declared
 
 
-def _archive_rows(payload: object) -> list[object]:
-    pages = payload if isinstance(payload, list) else [payload]
+def _capture_pages(payload: object) -> tuple[list[object], Optional[int], Optional[int]]:
+    if isinstance(payload, dict) and "pages" in payload:
+        if set(payload) != {"run_id", "run_attempt", "pages"}:
+            raise ValueError("capture manifest requires run_id, run_attempt and pages")
+        run_id = payload["run_id"]
+        run_attempt = payload["run_attempt"]
+        pages = payload["pages"]
+        if type(run_id) is not int or run_id <= 0:
+            raise ValueError("manifest run id must be a positive integer")
+        if type(run_attempt) is not int or run_attempt <= 0:
+            raise ValueError("manifest run attempt must be a positive integer")
+        if not isinstance(pages, list):
+            raise ValueError("manifest pages must be an array")
+        return pages, run_id, run_attempt
+    return (payload if isinstance(payload, list) else [payload]), None, None
+
+
+def _archive_rows(pages: list[object]) -> list[object]:
     if not pages:
         raise ValueError("the archive must contain at least one jobs page")
     counts = set()
@@ -84,12 +117,13 @@ def _archive_rows(payload: object) -> list[object]:
     return rows
 
 
-def _archive_durations(rows: list[object]) -> dict[str, int]:
-    durations = {}
+def _archive_timings(payload: object) -> dict[str, _Timing]:
+    pages, manifest_run_id, manifest_attempt = _capture_pages(payload)
+    timings = {}
     job_ids = set()
     run_ids = set()
     attempts = set()
-    for job in rows:
+    for job in _archive_rows(pages):
         if not isinstance(job, dict):
             raise ValueError("each archived job must be an object")
         job_id = job.get("id")
@@ -103,7 +137,7 @@ def _archive_durations(rows: list[object]) -> dict[str, int]:
             raise ValueError("archived jobs need a nonempty name")
         if job_id in job_ids:
             raise ValueError(f"duplicate archived job id {job_id}")
-        if name in durations:
+        if name in timings:
             raise ValueError(f"duplicate archived job name {name!r}")
 
         attempt = job.get("run_attempt")
@@ -112,16 +146,21 @@ def _archive_durations(rows: list[object]) -> dict[str, int]:
         job_ids.add(job_id)
         run_ids.add(run_id)
         attempts.add(attempt)
-        durations[name] = _duration_ms(job, name)
+        timings[name] = _job_timing(job, name)
 
+    if manifest_run_id is not None and run_ids - {manifest_run_id}:
+        raise ValueError("archived job rows disagree with the manifest run id")
     if len(run_ids) > 1:
         raise ValueError("archived job rows must share one run id")
-    if len(attempts) > 1:
+    if manifest_attempt is not None:
+        if attempts - {manifest_attempt, None}:
+            raise ValueError("archived job rows disagree with the manifest run attempt")
+    elif len(attempts) > 1:
         raise ValueError("archived job rows disagree on run attempt metadata")
-    return durations
+    return timings
 
 
-def _duration_ms(job: dict, name: str) -> int:
+def _job_timing(job: dict, name: str) -> _Timing:
     if job.get("status") != "completed" or job.get("conclusion") != "success":
         raise ValueError(f"archived job {name!r} must have completed successfully")
     start = _parse_timestamp(job.get("started_at"), "started_at", name)
@@ -132,7 +171,7 @@ def _duration_ms(job: dict, name: str) -> int:
     if elapsed.microseconds % 1000:
         raise ValueError(f"archived job {name!r} duration must be in whole milliseconds")
     seconds = elapsed.days * 86400 + elapsed.seconds
-    return seconds * 1000 + elapsed.microseconds // 1000
+    return _Timing(start, end, seconds * 1000 + elapsed.microseconds // 1000)
 
 
 def _parse_timestamp(value: object, field: str, name: str) -> datetime:
