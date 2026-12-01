@@ -1,0 +1,7 @@
+{
+  "jobs": [
+    {"id": "half-a", "duration_ms": 1, "target": true},
+    {"id": "half-b", "duration_ms": 1, "needs": ["half-a"], "target": true},
+    {"id": "fixed", "duration_ms": 1}
+  ]
+}

@@ -47,14 +47,24 @@ jobs:
           trap 'rm -rf "$wheel_dir"' EXIT
           python -m pip wheel --no-deps --wheel-dir "$wheel_dir" .
           python -m venv "$wheel_dir/venv"
-          "$wheel_dir/venv/bin/python" -m pip install --no-deps --no-index "$wheel_dir"/gatecurve-*.whl
+          wheel_python="$wheel_dir/venv/bin/python"
+          "$wheel_python" -m pip install --no-deps --no-index "$wheel_dir"/gatecurve-*.whl
           source_demo="$PWD/build/demo"
           mkdir "$wheel_dir/run"
           cd "$wheel_dir/run"
           gatecurve="$wheel_dir/venv/bin/gatecurve"
           "$gatecurve" demo --output-dir demo
           "$gatecurve" verify demo/workflow.json demo/certificate.json
-          for artifact in workflow.json certificate.json report.html; do
+          generation="$("$wheel_python" - <<'PY'
+          import json
+          from pathlib import Path
+
+          manifest = json.loads(Path("demo/current.json").read_bytes())
+          print(manifest["generation"])
+          PY
+          )"
+          "$gatecurve" verify "demo/$generation/workflow.json" "demo/$generation/certificate.json"
+          for artifact in current.json workflow.json certificate.json report.html; do
             cmp "$source_demo/$artifact" "demo/$artifact"
           done
           printf '%s\n' 'Source and installed-wheel demo artifacts are byte-identical.'
@@ -67,7 +77,8 @@ jobs:
         if: matrix.python-version == '3.13'
         shell: bash
         run: |
+          python -m gatecurve analyze examples/half-switch-workflow.json --output-dir build/half-switch
           npm install --prefix build/browser --no-package-lock --no-audit --no-fund playwright@1.65.1
           build/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
           PLAYWRIGHT_MODULE="$PWD/build/browser/node_modules/playwright/index.mjs" \
-            node scripts/browser_smoke.mjs build/demo/report.html
+            node scripts/browser_smoke.mjs build/demo/report.html build/half-switch/report.html
