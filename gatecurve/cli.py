@@ -2,9 +2,11 @@
 
 import argparse
 import os
+import shutil
 import sys
+from contextlib import contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 
 from . import __version__
 from .actions import import_actions
@@ -43,30 +45,86 @@ def _write(path: Path, content: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _generate(workflow, output: Path, title: str, input_paths=(), include_workflow=False):
-    certificate = output / "certificate.json"
-    report = output / "report.html"
-    destinations = [certificate, report]
-    if include_workflow:
-        destinations.append(output / "workflow.json")
-    _check_destinations(destinations, input_paths)
+@contextmanager
+def _output_lock(output: Path):
+    path = output / ".gatecurve.lock"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("output lock must be a regular file")
+    with path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
 
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # Closing the file releases the lock on both platforms.
+
+
+def _publish(output: Path, artifacts: dict[str, str], inputs) -> None:
+    """Stage all writes, then publish under a writer lock with rollback."""
+    destinations = [output / name for name in artifacts]
+    _check_destinations(destinations, inputs)
+    output.mkdir(parents=True, exist_ok=True)
+
+    with _output_lock(output):
+        _check_destinations(destinations, inputs)
+        stage = Path(mkdtemp(dir=output, prefix=".gatecurve-"))
+        keep_stage = False
+        try:
+            backup = stage / "previous"
+            backup.mkdir()
+            for destination in destinations:
+                name = destination.name
+                with (stage / name).open("w", encoding="utf-8", newline="\n") as stream:
+                    stream.write(artifacts[name])
+                if destination.exists():
+                    shutil.copy2(destination, backup / name)
+
+            try:
+                for destination in destinations:
+                    os.replace(stage / destination.name, destination)
+            except BaseException:
+                for destination in reversed(destinations):
+                    if (stage / destination.name).exists():
+                        continue
+                    previous = backup / destination.name
+                    try:
+                        if previous.exists():
+                            os.replace(previous, destination)
+                        else:
+                            destination.unlink()
+                    except OSError:
+                        keep_stage = True
+                if keep_stage:
+                    raise OSError(f"publication rollback was incomplete; backups are in {backup}")
+                raise
+        finally:
+            if not keep_stage:
+                shutil.rmtree(stage, ignore_errors=True)
+
+
+def _generate(workflow, output: Path, title: str, input_paths=(), include_workflow=False):
     segments = sweep(workflow)
     verify(workflow, segments)
-    report_text = make_html(workflow, segments, title)
-    certificate_text = json_text(certificate_data(workflow, segments))
-
+    artifacts = {
+        "certificate.json": json_text(certificate_data(workflow, segments)),
+        "report.html": make_html(workflow, segments, title),
+    }
     if include_workflow:
-        _write(output / "workflow.json", json_text(workflow_data(workflow)))
-    _write(certificate, certificate_text)
-    _write(report, report_text)
+        artifacts["workflow.json"] = json_text(workflow_data(workflow))
+    _publish(output, artifacts, input_paths)
 
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     floor = segments[0].fixed_ms
-    print(f"Baseline {format_seconds(baseline)}  |  Zero-time limit {format_seconds(floor)}")
-    print(f"{len(segments)} path segments  |  {len(segments) - 1} interior switches")
-    print(f"Report       {report}")
-    print(f"Certificate  {certificate}")
+    print(f"Modeled baseline {format_seconds(baseline)}  |  Zero-time limit {format_seconds(floor)}")
+    segment_label = "segment" if len(segments) == 1 else "segments"
+    switch_label = "switch" if len(segments) == 2 else "switches"
+    print(f"{len(segments)} path {segment_label}  |  {len(segments) - 1} interior {switch_label}")
+    print(f"Report       {output / 'report.html'}")
+    print(f"Certificate  {output / 'certificate.json'}")
 
 
 def _parser():

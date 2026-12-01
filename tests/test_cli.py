@@ -28,7 +28,7 @@ def test_demo_is_reproducible_and_verifiable(tmp_path):
     assert "350 s" in result.stdout and "200 s" in result.stdout
     assert run("demo", "--output-dir", second).returncode == 0
     filenames = {"workflow.json", "certificate.json", "report.html"}
-    assert {path.name for path in second.iterdir()} == filenames
+    assert {path.name for path in second.iterdir() if not path.name.startswith(".")} == filenames
     assert all((first / name).read_bytes() == (second / name).read_bytes() for name in filenames)
 
     certificate = json.loads((second / "certificate.json").read_text())
@@ -126,3 +126,28 @@ def test_archived_actions_example_round_trips(tmp_path):
     assert (tmp_path / "certificate.json").read_bytes() == (
         tmp_path / "demo" / "certificate.json"
     ).read_bytes()
+
+
+def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch):
+    from gatecurve import cli
+
+    assert cli.main(["demo", "--output-dir", str(tmp_path)]) == 0
+    filenames = ("workflow.json", "certificate.json", "report.html")
+    previous = {name: (tmp_path / name).read_bytes() for name in filenames}
+    workflow = tmp_path / "other.json"
+    workflow.write_text('{"jobs":[{"id":"test","duration_ms":8,"target":true}]}')
+
+    replace = cli.os.replace
+    failed_once = False
+
+    def fail_report_once(source, destination):
+        nonlocal failed_once
+        if Path(destination) == tmp_path / "report.html" and not failed_once:
+            failed_once = True
+            raise OSError("simulated failure publishing the report")
+        return replace(source, destination)
+
+    monkeypatch.setattr(cli.os, "replace", fail_report_once)
+    assert cli.main(["analyze", str(workflow), "--output-dir", str(tmp_path)]) == 2
+    assert failed_once
+    assert {name: (tmp_path / name).read_bytes() for name in filenames} == previous
