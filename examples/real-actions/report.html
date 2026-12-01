@@ -66,6 +66,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-height: 1.06; overflow-wrap: anywhere; }
 .intro p { color: var(--muted); font-size: clamp(.93rem, 1.35vw, 1.12rem); margin-top: 10px; }
+.intro .archive-source { font: .76rem var(--mono); overflow-wrap: anywhere; }
+.archive-source b, .observed-span b { color: #e4eaf6; }
 .inventory { display: flex; gap: 22px; align-items: end; flex: none; }
 .inventory > div { border-left: 1px solid var(--rule); padding-left: 16px; }
 .inventory dd { font: 600 1.48rem var(--mono); margin-top: 7px; }
@@ -84,6 +86,7 @@ h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-heigh
 .metric strong { font-size: clamp(1.5rem, 3.35vw, 2.65rem); font-weight: 690; line-height: 1.1; letter-spacing: -.055em; margin: 6px 0; overflow-wrap: anywhere; }
 .metric.featured strong { color: var(--accent); }
 .metric span, .panel-header p, .boundary, footer { color: var(--muted); font-size: .87rem; }
+.metric .observed-span { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; overflow-wrap: anywhere; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr); gap: 12px; }
 .panel { border: 1px solid var(--rule); background: var(--panel); border-radius: 13px; min-width: 0; }
@@ -176,6 +179,7 @@ footer { margin: 17px 0 25px; }
       <div>
         <h1 id="report-title">Black CI on Windows ARM</h1>
         <p>Speed up selected jobs and see which dependency path sets the finish time.</p>
+        <p class="archive-source">GitHub Actions run <b>46072515738</b> · Attempt <b>1</b></p>
       </div>
       <dl class="inventory">
         <div><dt>Jobs</dt><dd>28</dd></div>
@@ -185,7 +189,7 @@ footer { margin: 17px 0 25px; }
     </section>
 
     <section class="metrics" aria-label="Pipeline duration metrics">
-      <div class="metric"><h2>Modeled baseline</h2><strong>291 s</strong><span>Original job durations</span></div>
+      <div class="metric"><h2>Modeled baseline</h2><strong>291 s</strong><span>Original job durations</span><span class="observed-span">Observed job span <b>295 s</b></span></div>
       <div class="metric featured"><h2>Modeled duration</h2><strong id="current">193 s</strong><span id="savings">98 s saved against baseline</span></div>
       <div class="metric"><h2>Zero-time limit</h2><strong>193 s</strong><span>Targeted jobs take zero time</span></div>
     </section>
@@ -206,10 +210,7 @@ footer { margin: 17px 0 25px; }
           <input id="factor" type="range" min="0" max="1000" value="500" dir="rtl" disabled
             aria-describedby="fraction">
           <div id="presets" class="presets" aria-label="Exact retained fractions" hidden>
-            <button class="preset" data-point="1" aria-pressed="false">Baseline</button>
-            <button class="preset" data-point="1/2" aria-pressed="true">2×</button>
-            <button class="preset" data-point="90/139" aria-pressed="false">90/139</button>
-            <button class="preset" data-point="0" aria-pressed="false">Zero time</button>
+            <button class="preset" data-point="1" aria-pressed="false">Baseline</button><button class="preset" data-point="90/139" aria-pressed="false">90/139</button><button class="preset" data-point="1/2" aria-pressed="true">2×</button><button class="preset" data-point="0" aria-pressed="false">Zero time</button>
           </div>
           <noscript><p>The interval table below contains the exact results.</p></noscript>
         </div>
@@ -258,7 +259,6 @@ const boundary = document.getElementById("boundary");
 const pathCount = document.getElementById("path-count");
 const durationAxis = document.getElementById("duration-axis");
 const numberFormat = new Intl.NumberFormat("en-US");
-const fractionFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const baseline = BigInt(data.baseline);
 const floor = BigInt(data.floor);
 
@@ -297,6 +297,13 @@ function decimalLabel(amount, places) {
   return whole + (decimal ? "." + decimal : "");
 }
 
+function ratioLabel(numerator, denominator) {
+  const scaled = numerator * 100n;
+  const rounded = (scaled * 2n + denominator) / (denominator * 2n);
+  const prefix = rounded * denominator === scaled ? "" : "≈ ";
+  return prefix + decimalLabel(rounded, 2);
+}
+
 function durationText(numerator, denominator) {
   const [n, d] = fraction(numerator, denominator);
   if (d === 1n) return decimalLabel(n, 3) + " s";
@@ -321,6 +328,8 @@ const segments = data.segments.map((segment) => ({
 const presetButtons = Array.from(presets.querySelectorAll("button"));
 const intervalButtons = Array.from(document.querySelectorAll("button[data-segment]"));
 let selected = [1n, 2n];
+let displayedRegime = null;
+let variableTimes = [];
 
 function durationNumerator(segment, [a, b]) {
   return segment.fixed * b + segment.targeted * a;
@@ -466,6 +475,53 @@ function drawCurve() {
   ctx.fill();
 }
 
+function addPathRow(fragment, id, targeted) {
+  const row = document.createElement("li");
+  const label = document.createElement("span");
+  label.textContent = id;
+  if (targeted) {
+    const badge = document.createElement("small");
+    badge.textContent = "Targeted";
+    label.append(badge);
+  }
+  const time = document.createElement("strong");
+  row.append(label, time);
+  fragment.append(row);
+  return time;
+}
+
+function updatePath(active, [a, b]) {
+  const count = active.path.length;
+  const jobCount = numberFormat.format(count) + (count === 1 ? " job" : " jobs");
+  if (displayedRegime !== active.regime) {
+    // The initial HTML already has the first selected path and its labels.
+    const fragment = displayedRegime === null ? null : document.createDocumentFragment();
+    variableTimes = [];
+    for (const [index, id] of active.path.entries()) {
+      const job = data.jobs[id];
+      const duration = BigInt(job.duration);
+      const time = fragment ? addPathRow(fragment, id, job.target) : pathList.children[index].lastElementChild;
+      if (job.target && duration !== 0n) variableTimes.push([time, duration]);
+      else if (fragment) time.textContent = durationText(duration, 1n);
+    }
+    if (fragment) pathList.replaceChildren(fragment);
+    pathList.style.setProperty("--path-color", active.color);
+    pathCount.textContent = "Regime " + active.regime + " · " + jobCount;
+    displayedRegime = active.regime;
+  }
+
+  const formattedTimes = new Map();
+  for (const [time, duration] of variableTimes) {
+    if (!formattedTimes.has(duration)) formattedTimes.set(duration, durationText(duration * a, b));
+    const text = formattedTimes.get(duration);
+    if (time.textContent !== text) time.textContent = text;
+  }
+
+  const first = active.path[0];
+  if (count === 1) return jobCount + ", " + first;
+  return jobCount + " from " + first + " to " + active.path[count - 1];
+}
+
 function update(point) {
   selected = point;
   const [a, b] = selected;
@@ -478,10 +534,10 @@ function update(point) {
   document.getElementById("current").textContent = modeled;
   document.getElementById("savings").textContent = savings + " saved against baseline";
 
-  const percent = fractionFormat.format(100 * approximate(point));
+  const percent = ratioLabel(100n * a, b);
   let setting = percent + "% remaining";
   if (a !== 0n) {
-    const speedup = fractionFormat.format(Number(b) / Number(a));
+    const speedup = ratioLabel(b, a);
     setting += " · " + speedup + "× speedup";
   }
   if (compare(point, [BigInt(Math.round(1000 * approximate(point))), 1000n]) !== 0) {
@@ -491,25 +547,7 @@ function update(point) {
   slider.value = Math.round(1000 * approximate(point));
   slider.setAttribute("aria-valuetext", setting);
 
-  const nodes = active.path.map((id) => {
-    const job = data.jobs[id];
-    const li = document.createElement("li");
-    const label = document.createElement("span");
-    label.textContent = id;
-    if (job.target) {
-      const badge = document.createElement("small");
-      badge.textContent = "Targeted";
-      label.append(badge);
-    }
-    const time = document.createElement("strong");
-    time.textContent = durationText(BigInt(job.duration) * (job.target ? a : b), b);
-    li.append(label, time);
-    return li;
-  });
-  pathList.style.setProperty("--path-color", active.color);
-  pathList.replaceChildren(...nodes);
-  pathCount.textContent = "Regime " + active.regime + " · " + nodes.length
-    + (nodes.length === 1 ? " job" : " jobs");
+  const pathSummary = updatePath(active, point);
 
   const isSwitch = activeIndex + 1 < segments.length && compare(active.lo, point) === 0;
   boundary.hidden = !isSwitch;
@@ -527,7 +565,7 @@ function update(point) {
     else row.removeAttribute("aria-current");
   }
   document.getElementById("live").textContent = setting + ". Modeled duration " + modeled
-    + ". Critical path " + active.path.join(", ") + ".";
+    + ". Critical path in regime " + active.regime + ", " + pathSummary + ".";
   drawCurve();
 }
 

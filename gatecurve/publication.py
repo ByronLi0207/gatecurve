@@ -41,9 +41,9 @@ def _writer_lock(output: Path):
         yield  # Closing the file releases the lock on both platforms.
 
 
-def _check_current(path: Path) -> None:
-    if not path.exists():
-        return
+def _generation_from_pointer(path: Path) -> Path:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{CURRENT} must be a regular file")
     try:
         pointer = read_json(path)
         if (
@@ -54,10 +54,18 @@ def _check_current(path: Path) -> None:
             and isinstance(pointer["generation"], str)
             and GENERATION_PATH.fullmatch(pointer["generation"])
         ):
-            return
+            return path.parent / pointer["generation"]
     except ValueError:
         pass
     raise ValueError(f"{CURRENT} does not contain a Gatecurve snapshot pointer")
+
+
+def current_generation(output: Path) -> Path:
+    """Resolve the pointer once and return a complete generation directory."""
+    generation = _generation_from_pointer(output / CURRENT)
+    if generation.is_symlink() or generation.parent.is_symlink() or not generation.is_dir():
+        raise ValueError("current snapshot directory is unavailable")
+    return generation
 
 
 def _install_generation(stage: Path, generation: Path, artifacts: dict[str, bytes]) -> None:
@@ -94,7 +102,8 @@ def publish(output: Path, artifacts: dict[str, str], inputs, *, include_workflow
 
     with _writer_lock(output):
         check_destinations([*destinations, current], inputs)
-        _check_current(current)
+        if current.exists():
+            _generation_from_pointer(current)
         if generation.parent.is_symlink():
             raise ValueError("snapshot directory must not be a symbolic link")
         generation.parent.mkdir(exist_ok=True)
@@ -139,4 +148,4 @@ def publish(output: Path, artifacts: dict[str, str], inputs, *, include_workflow
             if not keep_stage:
                 shutil.rmtree(stage, ignore_errors=True)
 
-    return current
+    return generation

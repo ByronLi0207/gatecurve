@@ -55,8 +55,23 @@ PY
 
 ## Expand the plan
 
+Draft from the captured job names before transcribing dependencies.
+
+```sh
+gatecurve draft-actions-plan capture.json --output plan.json
+```
+
+Review the draft against the archived workflow. Each generated `job-<id>` uses the recorded job ID. Fill in all `needs` edges and set `target` on the jobs whose speedup you want to model.
+
 Each plan row uses a unique local ID and the exact, case-sensitive display name in GitHub's job response. Expand matrix entries into individual rows. In the Black example, a coverage job depending on the matrix needs all 23 test IDs, including the two Windows Python 3.11 rows. Use the workflow file at the run's commit to determine dependencies. The `needs` array refers to local IDs, while `target` selects the tasks subjected to the shared speedup. [Black dependency plan](../examples/real-actions/plan.json)
 
 Choose an attempt and plan whose job names match one-to-one and whose jobs all completed successfully. If an attempt contains skipped jobs, duplicate display names, or a partial rerun, use a fully expanded successful attempt that matches your scope. An import error can also flag a declared dependency whose prerequisite completed after the dependent started.
 
 The importer checks supplied row totals and identity uniqueness. When the REST response omits per-row `run_attempt`, the attempt number in the envelope is caller-supplied provenance from the URL. Keep the capture URL with the archive to document the source of its pages. For an observed first-to-last job span, subtract the earliest job start from the latest job completion. The modeled baseline sums job durations along the declared longest dependency path with unlimited runners. It excludes timing gaps such as waits for runners.
+
+
+To show the observed span next to the modeled baseline, save a timing sidecar with
+`import-actions --provenance-output provenance.json` and pass it to `analyze --provenance provenance.json`.
+The sidecar includes the recorded run ID, attempt when available, and first-start-to-last-finish span.
+Its workflow digest checks that the timing sidecar accompanies the imported workflow. Keep the
+source URL and archive with the sidecar to document where the timestamps came from.

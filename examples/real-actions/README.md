@@ -17,9 +17,10 @@ The earliest observed job started at 21:47:08 UTC. The targeted test began one s
 Run from the Gatecurve checkout root. The bundled archive carries every job from this attempt. The plan maps the archived display names to unique local IDs and expands the workflow's `needs: test` into every test matrix cell. A PyPy Windows ARM cell is excluded by the source matrix. The four `uvloop` rows are independent in this push.
 
 ```sh
-python -m gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json --output build/black-workflow.json
-python -m gatecurve analyze build/black-workflow.json --output-dir build/black --title "Black CI on Windows ARM"
-python -m gatecurve verify build/black-workflow.json build/black/certificate.json
+python -m gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json --output build/black-workflow.json --provenance-output build/black-provenance.json
+python -m gatecurve analyze build/black-workflow.json --output-dir build/black \
+  --provenance build/black-provenance.json --title "Black CI on Windows ARM"
+python -m gatecurve verify --output-dir build/black
 ```
 
 Open `build/black/report.html` to inspect the curve and the two witness paths. CI also compares the generated file against the [checked-in offline report](report.html).

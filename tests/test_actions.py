@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from gatecurve.actions import import_actions
+from gatecurve.actions import draft_plan, import_actions, import_actions_with_provenance
 from gatecurve.core import Job, Workflow, sweep
 from gatecurve.formats import read_json
 
@@ -194,12 +194,80 @@ def test_import_accepts_a_start_at_the_same_instant_as_a_prerequisite_finish():
 
 def test_black_case_switches_between_two_real_matrix_cells():
     example = Path(__file__).resolve().parents[1] / "examples" / "real-actions"
-    workflow = import_actions(read_json(example / "plan.json"), read_json(example / "capture.json"))
+    workflow, provenance = import_actions_with_provenance(
+        read_json(example / "plan.json"), read_json(example / "capture.json")
+    )
     plateau, baseline = sweep(workflow)
 
     assert len(workflow.jobs) == 28
+    assert provenance == {"run_id": 46072515738, "run_attempt": 1, "observed_span_ms": 295_000}
     assert plateau.hi == baseline.lo == Fraction(90, 139)
     assert plateau.fixed_ms == 193_000
     assert baseline.fixed_ms + baseline.targeted_ms == 291_000
     assert plateau.path == ("test-3.11-windows-latest", "coveralls-finish")
     assert baseline.path == ("test-3.11-windows-11-arm", "coveralls-finish")
+
+
+def test_draft_plan_copies_exact_names_in_numeric_id_order():
+    display_name = "  Tests / Linux (3.9)  "
+    second = {**TESTS, "id": 2, "name": display_name}
+    pages = [{"total_count": 2, "jobs": [job]} for job in (LINT, second)]
+    expected = {
+        "jobs": [
+            {"id": "job-2", "name": display_name, "needs": [], "target": False},
+            {"id": "job-31", "name": "Lint", "needs": [], "target": False},
+        ]
+    }
+
+    assert draft_plan(pages) == expected
+    assert draft_plan(pages[::-1]) == expected
+
+
+@pytest.mark.parametrize(
+    ("capture", "message"),
+    [
+        ({"total_count": 0, "jobs": []}, "at least one archived job"),
+        ({"total_count": 2, "jobs": [LINT]}, "incomplete"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "name": "Lint"}]}, "duplicate archived job name"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "conclusion": "skipped"}]}, "completed successfully"),
+        (
+            {"total_count": 2, "jobs": [{**LINT, "run_attempt": 1}, {**TESTS, "run_attempt": 2}]},
+            "attempt",
+        ),
+    ],
+)
+def test_draft_plan_rejects_ambiguous_or_unsupported_jobs(capture, message):
+    with pytest.raises(ValueError, match=message):
+        draft_plan(capture)
+
+
+@pytest.mark.parametrize(
+    ("row_attempt", "manifest_attempt", "expected_attempt"),
+    [(None, None, None), (2, None, 2), (None, 4, 4)],
+)
+def test_import_reports_run_attempt_and_observed_span(row_attempt, manifest_attempt, expected_attempt):
+    rows = [TESTS, LINT]
+    if row_attempt is not None:
+        rows = [{**job, "run_attempt": row_attempt} for job in rows]
+    page = {"total_count": 2, "jobs": rows}
+    archive = page if manifest_attempt is None else {
+        "run_id": 12, "run_attempt": manifest_attempt, "pages": [page],
+    }
+
+    workflow, provenance = import_actions_with_provenance(PLAN, archive)
+
+    assert workflow == import_actions(PLAN, page)
+    assert provenance == {"run_id": 12, "run_attempt": expected_attempt, "observed_span_ms": 3001}
+
+
+def test_observed_span_preserves_exact_fractional_milliseconds():
+    first = {
+        **LINT,
+        "started_at": "2026-01-01T23:59:59.999001Z",
+        "completed_at": "2026-01-02T00:00:00.002001Z",
+    }
+
+    workflow, provenance = import_actions_with_provenance(PLAN, {"total_count": 2, "jobs": [first, TESTS]})
+
+    assert [job.duration_ms for job in workflow.jobs] == [3, 1900]
+    assert provenance["observed_span_ms"] == "3000999/1000"

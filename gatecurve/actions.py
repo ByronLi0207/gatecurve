@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from fractions import Fraction
 import re
 from typing import Optional
 
@@ -18,10 +19,18 @@ _TIMESTAMP = re.compile(
 
 
 @dataclass(frozen=True)
-class _Timing:
+class _ArchivedJob:
+    id: int
     start: datetime
     finish: datetime
     duration_ms: int
+
+
+@dataclass(frozen=True)
+class _Archive:
+    jobs: dict[str, _ArchivedJob]
+    run_id: int
+    run_attempt: Optional[int]
 
 
 def import_actions(workflow: object, jobs_payload: object) -> Workflow:
@@ -32,8 +41,31 @@ def import_actions(workflow: object, jobs_payload: object) -> Workflow:
     ID and attempt and checks them against row fields where available. Job
     durations use the archived start and completion timestamps.
     """
+    imported, _ = import_actions_with_provenance(workflow, jobs_payload)
+    return imported
+
+
+def draft_plan(jobs_payload: object) -> dict:
+    """Draft one plan entry per archived job in numeric job ID order."""
+    archive = _read_archive(jobs_payload)
+    ordered = sorted(archive.jobs.items(), key=lambda pair: pair[1].id)
+    return {
+        "jobs": [
+            {"id": f"job-{job.id}", "name": name, "needs": [], "target": False}
+            for name, job in ordered
+        ],
+    }
+
+
+def import_actions_with_provenance(workflow: object, jobs_payload: object) -> tuple[Workflow, dict]:
+    """Import the workflow and describe the observed span of archived jobs.
+
+    The span from earliest start to latest finish is an integer in milliseconds
+    when possible and an exact rational string otherwise.
+    """
     declared = _plan_jobs(workflow)
-    timings = _archive_timings(jobs_payload)
+    archive = _read_archive(jobs_payload)
+    timings = archive.jobs
     unexpected = sorted(timings.keys() - declared.keys())
     missing = sorted(declared.keys() - timings.keys())
     if unexpected or missing:
@@ -49,7 +81,16 @@ def import_actions(workflow: object, jobs_payload: object) -> Workflow:
                 raise ValueError(
                     f"job {job.id!r} started before its declared prerequisite {need!r} finished"
                 )
-    return imported
+
+    first_start = min(job.start for job in timings.values())
+    last_finish = max(job.finish for job in timings.values())
+    microseconds = (last_finish - first_start) // timedelta(microseconds=1)
+    span_ms = Fraction(microseconds, 1000)
+    return imported, {
+        "run_id": archive.run_id,
+        "run_attempt": archive.run_attempt,
+        "observed_span_ms": span_ms.numerator if span_ms.denominator == 1 else str(span_ms),
+    }
 
 
 def _plan_jobs(workflow: object) -> dict[str, tuple[str, tuple[str, ...], bool]]:
@@ -117,7 +158,7 @@ def _archive_rows(pages: list[object]) -> list[object]:
     return rows
 
 
-def _archive_timings(payload: object) -> dict[str, _Timing]:
+def _read_archive(payload: object) -> _Archive:
     pages, manifest_run_id, manifest_attempt = _capture_pages(payload)
     timings = {}
     job_ids = set()
@@ -146,8 +187,10 @@ def _archive_timings(payload: object) -> dict[str, _Timing]:
         job_ids.add(job_id)
         run_ids.add(run_id)
         attempts.add(attempt)
-        timings[name] = _job_timing(job, name)
+        timings[name] = _job_timing(job, name, job_id)
 
+    if not timings:
+        raise ValueError("the archive must contain at least one archived job")
     if manifest_run_id is not None and run_ids - {manifest_run_id}:
         raise ValueError("archived job rows disagree with the manifest run id")
     if len(run_ids) > 1:
@@ -157,10 +200,11 @@ def _archive_timings(payload: object) -> dict[str, _Timing]:
             raise ValueError("archived job rows disagree with the manifest run attempt")
     elif len(attempts) > 1:
         raise ValueError("archived job rows disagree on run attempt metadata")
-    return timings
+    attempt = manifest_attempt if manifest_attempt is not None else attempts.pop()
+    return _Archive(timings, run_ids.pop(), attempt)
 
 
-def _job_timing(job: dict, name: str) -> _Timing:
+def _job_timing(job: dict, name: str, job_id: int) -> _ArchivedJob:
     if job.get("status") != "completed" or job.get("conclusion") != "success":
         raise ValueError(f"archived job {name!r} must have completed successfully")
     start = _parse_timestamp(job.get("started_at"), "started_at", name)
@@ -171,7 +215,7 @@ def _job_timing(job: dict, name: str) -> _Timing:
     if elapsed.microseconds % 1000:
         raise ValueError(f"archived job {name!r} duration must be in whole milliseconds")
     seconds = elapsed.days * 86400 + elapsed.seconds
-    return _Timing(start, end, seconds * 1000 + elapsed.microseconds // 1000)
+    return _ArchivedJob(job_id, start, end, seconds * 1000 + elapsed.microseconds // 1000)
 
 
 def _parse_timestamp(value: object, field: str, name: str) -> datetime:

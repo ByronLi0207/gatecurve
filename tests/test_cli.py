@@ -261,3 +261,167 @@ def test_interrupt_after_pointer_swap_keeps_the_committed_snapshot(tmp_path, mon
     assert new != old
     for name in ("certificate.json", "report.html"):
         assert (output / name).read_bytes() == (new / name).read_bytes()
+
+
+def test_verify_output_directory_uses_the_current_generation(tmp_path):
+    output = tmp_path / "output"
+    assert run("demo", "--output-dir", output).returncode == 0
+    old_flat_workflow = (output / "workflow.json").read_bytes()
+    plan = tmp_path / "updated.json"
+    plan.write_text('{"jobs":[{"id":"new-gate","duration_ms":7000}]}')
+
+    result = run("analyze", plan, "--output-dir", output)
+    assert result.returncode == 0, result.stderr
+    current = _current_snapshot(output)
+    assert str(current / "workflow.json") in result.stdout
+    assert str(current / "certificate.json") in result.stdout
+    assert (output / "workflow.json").read_bytes() == old_flat_workflow
+    direct = run("verify", output / "workflow.json", output / "certificate.json")
+    assert direct.returncode == 2 and "workflow digest" in direct.stderr
+
+    pinned = run("verify", "--output-dir", output)
+    assert pinned.returncode == 0, pinned.stderr
+    assert "Verified 1 segment across the full interval" in pinned.stdout
+    mixed = run("verify", plan, "--output-dir", output)
+    assert mixed.returncode == 2 and "choose" in mixed.stderr.lower()
+
+
+def test_draft_actions_plan_through_cli(tmp_path):
+    capture = ROOT / "examples" / "real-actions" / "capture.json"
+    output = tmp_path / "draft.json"
+    drafted = run("draft-actions-plan", capture, "--output", output)
+    assert drafted.returncode == 0, drafted.stderr
+    result = json.loads(output.read_text())
+    archived = json.loads(capture.read_text())
+    names = {job["name"]: job["id"] for page in archived["pages"] for job in page["jobs"]}
+    assert len(result["jobs"]) == len(names) == 28
+    assert all(
+        job["id"] == f'job-{names[job["name"]]}' and job["needs"] == [] and not job["target"]
+        for job in result["jobs"]
+    )
+    assert run("import-actions", output, capture, "--output", tmp_path / "workflow.json").returncode == 0
+
+
+def test_optional_actions_sidecar_binds_observed_report_to_workflow(tmp_path):
+    example = ROOT / "examples" / "real-actions"
+    workflow = tmp_path / "workflow.json"
+    provenance = tmp_path / "provenance.json"
+    imported = run(
+        "import-actions",
+        example / "plan.json",
+        example / "capture.json",
+        "--output", workflow,
+        "--provenance-output", provenance,
+    )
+    assert imported.returncode == 0, imported.stderr
+    metadata = json.loads(provenance.read_text())
+    assert metadata["schema_version"] == 1
+    assert metadata["run_id"] == 46072515738
+    assert metadata["run_attempt"] == 1
+    assert metadata["observed_span_ms"] == 295000
+
+    output = tmp_path / "output"
+    args = ["analyze", workflow, "--provenance", provenance, "--output-dir", output]
+    rendered = run(*args)
+    assert rendered.returncode == 0, rendered.stderr
+    report = (output / "report.html").read_text()
+    assert all(value in report for value in ("295 s", "291 s", "46072515738"))
+
+    metadata["workflow_sha256"] = "0" * 64
+    provenance.write_text(json.dumps(metadata))
+    rejected = run(*args)
+    assert rejected.returncode == 2 and "provenance workflow digest" in rejected.stderr
+    assert (output / "report.html").read_text() == report
+
+
+def test_concurrent_writers_publish_a_verifiable_snapshot(tmp_path):
+    import time
+
+    output = tmp_path / "output"
+    assert run("demo", "--output-dir", output).returncode == 0
+    previous = _current_snapshot(output)
+    barrier = tmp_path / "continue"
+    worker = """
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import sys
+import time
+
+from gatecurve import cli, publication
+
+output, plan, signal, barrier = map(Path, sys.argv[1:5])
+role = sys.argv[5]
+if role == "first":
+    replace = os.replace
+
+    def pause(source, destination):
+        if Path(destination) == output / "report.html":
+            signal.touch()
+            end = time.monotonic() + 15
+            while not barrier.exists():
+                if time.monotonic() >= end:
+                    raise OSError("timed out waiting to publish")
+                time.sleep(0.01)
+        return replace(source, destination)
+
+    os.replace = pause
+else:
+    lock = publication._writer_lock
+
+    @contextmanager
+    def announce(directory):
+        signal.touch()
+        with lock(directory):
+            yield
+
+    publication._writer_lock = announce
+
+raise SystemExit(cli.main(["analyze", str(plan), "--output-dir", str(output)]))
+"""
+
+    def launch(role):
+        plan = tmp_path / f"{role}.json"
+        plan.write_text(json.dumps({"jobs": [{"id": role, "duration_ms": 1}]}))
+        signal = tmp_path / f"{role}.ready"
+        process = subprocess.Popen(
+            [sys.executable, "-c", worker, str(output), str(plan), str(signal), str(barrier), role],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        return process, signal
+
+    def await_signal(process, signal):
+        deadline = time.monotonic() + 10
+        while not signal.is_file():
+            assert process.poll() is None, process.communicate()
+            assert time.monotonic() < deadline, f"writer did not signal {signal.name}"
+            time.sleep(0.01)
+
+    writers = []
+    try:
+        first, first_signal = launch("first")
+        writers.append(first)
+        await_signal(first, first_signal)
+        second, second_signal = launch("second")
+        writers.append(second)
+        await_signal(second, second_signal)
+        assert _current_snapshot(output) == previous
+        assert run("verify", "--output-dir", output).returncode == 0
+        barrier.touch()
+        for process in writers:
+            stdout, stderr = process.communicate(timeout=20)
+            assert process.returncode == 0, (stdout, stderr)
+    finally:
+        barrier.touch()
+        for process in writers:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=10)
+
+    assert run("verify", "--output-dir", output).returncode == 0
+    latest = _current_snapshot(output)
+    assert "second" in (latest / "report.html").read_text()
+    assert run("verify", previous / "workflow.json", previous / "certificate.json").returncode == 0
