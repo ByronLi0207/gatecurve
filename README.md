@@ -1,26 +1,23 @@
 # Gatecurve
 
 **Find the exact point where speeding up CI moves the bottleneck to a different job path.**
+An exact switch marks the boundary between neighboring positive-width ranges where different critical paths determine completion in the declared dependency graph.
 
-![Gatecurve report for the synthetic release pipeline. A 2x speedup of three targeted jobs reduces the modeled duration from 350 s to 228 s. The curve changes critical path three times and levels off at 200 s.](docs/gatecurve-report.png)
-
-[Download the offline reports ZIP](docs/gatecurve-offline-reports.zip?raw=true) and open either report locally.
-
-In the bundled release pipeline, doubling the speed of three jobs saves **122 seconds**. Beyond **5×**, speeding them up further saves nothing because the security scan sets the finish time. Gatecurve calculates every switch between these regimes, shows which jobs set the finish time, and exports a certificate you can check separately.
-
-On a public Black CI run, the model found that a 278-second Windows ARM test stops setting the finish time at about **1.54×**. At that point the `windows-latest` test becomes a bottleneck and the modeled pipeline reaches **193 seconds**. [Replay Black's CI run](#replay-blacks-ci-run)
-
-## Run the demo
-
-From a checkout with Python 3.9 or newer:
+From a checkout with Python 3.9 or newer, generate the interactive report.
 
 ```sh
 python -m gatecurve demo
 ```
 
-Open `build/demo/report.html`. The report opens at **2×**. Move the slider or click an exact fraction to inspect the critical path at that point. The command prints the report, workflow, and certificate paths from one pinned snapshot. The nine jobs and their timings are synthetic. The screenshot above was captured from the generated report.
+Open `build/demo/report.html` at **2×**. Or download and extract the ZIP and open `demo/report.html` or `black/report.html`. [Download the offline reports ZIP](docs/gatecurve-offline-reports.zip?raw=true)
 
-Verify the current demo through `current.json`. This reads the workflow and certificate from the same snapshot.
+![Gatecurve report for the synthetic release pipeline. A 2x speedup of three targeted jobs reduces the modeled duration from 350 s to 228 s. The curve changes critical path three times and levels off at 200 s.](docs/gatecurve-report.png)
+
+In the bundled synthetic pipeline, doubling the speed of three jobs saves **122 seconds**. Beyond **5×**, the security scan sets the finish time. On a public Black CI run, the modeled bottleneck moves from a 278-second Windows ARM test to the `windows-latest` test at about **1.54×**, with a modeled duration of **193 seconds**. [Replay Black's CI run](#replay-blacks-ci-run)
+
+## Verify the demo
+
+The command prints the report, workflow, and certificate paths from one pinned snapshot. Verify the current snapshot through `current.json`.
 
 ```sh
 python -m gatecurve verify --output-dir build/demo
@@ -101,13 +98,15 @@ Archive all response pages from one successful attempt with unique display names
 gatecurve draft-actions-plan capture.json --output plan.json
 ```
 
-Fill in `needs` and `target` in the draft before importing. Use the dependency plan from the workflow at the recorded commit. An optional capture envelope records the run and attempt IDs for consistency checks against available row metadata. Gatecurve checks job counts, unique identities and that declared prerequisites finish before their dependents start. Job durations use runner start and completion times. [Capture and matrix mapping](docs/actions.md)
+Check the draft against the workflow at the recorded commit. Fill in `needs` and `target`, then set `reviewed` to `true` before importing. Use `import-actions --output-dir` for one snapshot containing the workflow and timing sidecar. An optional capture envelope records the run and attempt IDs for consistency checks against available row metadata. Gatecurve checks job counts, unique identities and that declared prerequisites finish before their dependents start. Job durations use runner start and completion times. [Capture and matrix mapping](docs/actions.md)
 
 ## How it works
 
 A dependency path has duration `fixed_ms + x × targeted_ms` at retained fraction `x`. The makespan is the maximum of these affine functions. Gatecurve uses an exact longest-path query where two candidate lines intersect. Each query either proves an interval boundary or exposes a path that dominates there. The verifier recomputes the longest duration at both endpoints of every interval and checks the witness path and coefficients. Equality at both endpoints proves equality throughout the interval. [Method, proof, and certificate format](docs/method.md)
 
 The tests reproduce the published **32-unit** CPM example from Carnegie Mellon's *Project Management for Construction* and compare the sweep with exhaustive path enumeration on small DAGs. [Published example, Table 10-4](https://www.cmu.edu/cee/projects/PMbook/10_Fundamental_Scheduling_Procedures.html)
+
+Scope comparison checked against the linked project documentation on 2026-12-01.
 
 | Related tool | What it covers | Gatecurve's focus |
 | --- | --- | --- |

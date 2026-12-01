@@ -24,21 +24,23 @@ ZIP_MEMBERS = {
     "demo/report.html",
     "demo/workflow.json",
 }
+PUBLIC_EMAIL_DOMAIN = "users.noreply.github.com"
+EXAMPLE_IDENTITY = "noreply" + "@" + "example.com"
 
 
-def git(repo, *args):
+def git(repo, *args, email=EXAMPLE_IDENTITY):
     return subprocess.check_output(
         [
             "git", "-c", "user.name={{AUTHOR}}",
-            "-c", "user.email=noreply" + "@" + "example.com", *args,
+            "-c", "user.email=" + email, *args,
         ],
         cwd=repo,
     )
 
 
-def commit(repo, message):
+def commit(repo, message, *, email=EXAMPLE_IDENTITY):
     git(repo, "add", "--all")
-    git(repo, "commit", "--quiet", "-m", message)
+    git(repo, "commit", "--quiet", "--allow-empty", "-m", message, email=email)
 
 
 def scan(repo, *args):
@@ -176,6 +178,61 @@ def test_history_checks_annotated_tag_metadata(repository):
     assert email not in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("local", ["Sample-Maintainer", "12345+Sample-Maintainer"])
+def test_history_accepts_public_github_commit_and_tag_identities(repository, local):
+    address = local + "@" + PUBLIC_EMAIL_DOMAIN
+    commit(repository, "Accept a public identity", email=address)
+    git(repository, "tag", "-a", "public-identity", "-m", "Identity fixture", email=address)
+    result = scan(repository, "--history")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "email addresses: 0" in result.stdout
+
+
+@pytest.mark.parametrize(("local", "domain"), [
+    ("not-a-number+account", PUBLIC_EMAIL_DOMAIN),
+    ("0+account", PUBLIC_EMAIL_DOMAIN),
+    ("123+account_with_underscore", PUBLIC_EMAIL_DOMAIN),
+    ("account--with-double-hyphen", PUBLIC_EMAIL_DOMAIN),
+    ("-account", PUBLIC_EMAIL_DOMAIN),
+    ("account-", PUBLIC_EMAIL_DOMAIN),
+    ("a" * 40, PUBLIC_EMAIL_DOMAIN),
+    ("123+account", PUBLIC_EMAIL_DOMAIN + ".invalid"),
+    ("123+account", "noreply.github.com"),
+])
+def test_history_rejects_public_identity_lookalikes(repository, local, domain):
+    address = local + "@" + domain
+    commit(repository, "Reject an identity lookalike", email=address)
+    git(repository, "tag", "-a", "identity-lookalike", "-m", "Identity fixture", email=address)
+    result = scan(repository, "--history")
+    assert result.returncode == 1
+    assert "email addresses: 3" in result.stdout
+    assert address not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("address", [EXAMPLE_IDENTITY, "12345+account" + "@" + PUBLIC_EMAIL_DOMAIN])
+def test_identity_exceptions_do_not_apply_to_commit_or_tag_messages(repository, address):
+    commit(repository, f"Message includes {address}")
+    # A line resembling a header inside a tag message is still ordinary content.
+    git(repository, "tag", "-a", "content", "-m", f"tagger Fixture <{address}> 1 +0000")
+    result = scan(repository, "--history")
+    assert result.returncode == 1
+    assert "email addresses: 2" in result.stdout
+    assert address not in result.stdout + result.stderr
+
+
+def test_public_identity_is_still_subject_to_private_term_check(repository, monkeypatch):
+    term = "example-sensitive-handle"
+    address = "12345+" + term + "@" + PUBLIC_EMAIL_DOMAIN
+    commit(repository, "Commit fixture", email=address)
+    git(repository, "tag", "-a", "named", "-m", "Tag fixture", email=address)
+    monkeypatch.setenv("GATECURVE_PRIVATE_TERMS", term)
+    result = scan(repository, "--history")
+    assert result.returncode == 1
+    assert "email addresses: 0" in result.stdout
+    assert "private terms: 3" in result.stdout
+    assert term not in result.stdout + result.stderr
+
+
 def write_archive(repository, *, readme="Open a report locally.\n", extra_name=None,
                   archive_comment=b"", entry_comment=b"", entry_extra=b""):
     path = repository / "docs/gatecurve-offline-reports.zip"
@@ -190,6 +247,16 @@ def write_archive(repository, *, readme="Open a report locally.\n", extra_name=N
         if extra_name:
             archive.writestr(extra_name, "Unexpected member.")
     return path
+
+
+@pytest.mark.parametrize("address", [EXAMPLE_IDENTITY, "account" + "@" + PUBLIC_EMAIL_DOMAIN])
+def test_identity_exceptions_do_not_apply_to_release_contents(repository, address):
+    (repository / address).write_text(address, encoding="utf-8")
+    write_archive(repository, readme=address)
+    result = scan(repository)
+    assert result.returncode == 1
+    assert "email addresses: 3" in result.stdout
+    assert address not in result.stdout + result.stderr
 
 
 def test_release_archive_accepts_expected_utf8_members(repository):

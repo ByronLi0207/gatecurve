@@ -21,6 +21,14 @@ EMAIL = re.compile(
     r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+"
     r"(?:\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z0-9-]+"
 )
+# GitHub's numeric-ID and legacy personal-account addresses.
+GITHUB_NOREPLY = re.compile(
+    r"(?:[1-9][0-9]*\+)?(?=[a-z0-9-]{1,39}@)[a-z0-9]+(?:-[a-z0-9]+)*"
+    r"@users\.noreply\.github\.com",
+    re.ASCII | re.IGNORECASE,
+)
+EXAMPLE_IDENTITY = "noreply" + "@" + "example.com"
+TAGGER_EMAIL = re.compile(r"^tagger .* <([^<>\n]+)> -?[0-9]+ [+-][0-9]{4}$", re.MULTILINE)
 LOCAL = re.compile(r"(?:/" + r"Users/|/" + r"home/|[A-Z]:\\Users\\)", flags=re.IGNORECASE)
 # Provider-specific token shapes and private key headers. Count matches without
 # displaying matching text or attempting to validate the credentials.
@@ -101,19 +109,26 @@ def plain_zip_layout(data, entries):
     )
 
 
-def findings(text, private_terms, *, git_metadata=False):
-    emails = EMAIL.findall(text)
-    if git_metadata:
-        allowed_email = "noreply" + "@" + "example.com"
-        emails = [address for address in emails if address != allowed_email]
+def findings(text, private_terms):
     folded = text.casefold()
     return {
         "CJK characters": len(CJK.findall(text)),
         "local paths": len(LOCAL.findall(text)),
-        "email addresses": len(emails),
+        "email addresses": len(EMAIL.findall(text)),
         "private terms": sum(folded.count(term) for term in private_terms),
         "credential patterns": len(CREDENTIAL.findall(text)),
     }
+
+
+def identity_findings(text, private_terms, identity_fields):
+    counts = findings(text, private_terms)
+    # Change only the email count. Identity fields still receive every other
+    # check, and apparent addresses in names and messages still count.
+    counts["email addresses"] -= sum(
+        field == EXAMPLE_IDENTITY or GITHUB_NOREPLY.fullmatch(field) is not None
+        for field in identity_fields
+    )
+    return counts
 
 
 def main():
@@ -227,7 +242,9 @@ def main():
             for oid in tags:
                 label = f"git annotated tag {oid}"
                 tag = git("cat-file", "tag", oid).decode("utf-8", errors="replace")
-                record(label, findings(tag, private_terms, git_metadata=True))
+                header = tag.partition("\n\n")[0]
+                taggers = TAGGER_EMAIL.findall(header)
+                record(label, identity_findings(tag, private_terms, taggers if len(taggers) == 1 else ()))
                 target, target_type = tag.splitlines()[:2]
                 if target_type == "type tree":
                     trees.add(target.removeprefix("object "))
@@ -272,7 +289,8 @@ def main():
             history = git("log", "--all", "--format=%an%n%ae%n%cn%n%ce%n%B").decode(
                 "utf-8", errors="replace",
             )
-            record("git commit metadata", findings(history, private_terms, git_metadata=True))
+            emails = git("log", "--all", "--format=%ae%n%ce").decode("utf-8", errors="replace")
+            record("git commit metadata", identity_findings(history, private_terms, emails.splitlines()))
             summary += (
                 f", {len(blobs)} unique reachable file blobs, {len(historical_names)} historical "
                 f"filenames, {len(tags)} annotated tags, and commit metadata"

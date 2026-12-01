@@ -4,15 +4,17 @@
 
 - Document a test setup that works with the pip bundled with early Python 3.9 releases.
 - Replay a measured Black CI attempt with an expanded matrix plan, a verified curve, and a standalone report.
-- Draft Actions plans from archived job names and IDs. Accept run-attempt manifests, reject contradictory job timestamps, and show the observed span from an optional timing sidecar.
+- Complete the Actions capture walkthrough from download through verification. Require generated draft plans to be reviewed, and check the Black matrix and coverage edges against its pinned workflow.
+- Publish imported workflow and timing files as one snapshot. Serialize and roll back paired explicit outputs when possible.
+- Show sidecar-supplied observed spans and archived job labels. Reject spans below the modeled baseline.
 - Number critical-path regimes, preserve fractional milliseconds, and consolidate coincident presets.
 - Print the matched files from each published snapshot and verify the current one by output directory. Serialize writers and attempt to restore prior top-level files after a failed replacement.
 - Test wheel-installed commands outside the checkout, exercise the offline report in Chromium, and scan reachable Git history for credential patterns.
 - Exercise fractional-millisecond output, a half-speed path switch, and repeated palette colors across seven regimes in the Linux browser job.
-- Provide a verified offline ZIP from the README and a maintainer-triggered workflow to attach it to an existing tagged release.
-- Order report presets along the chart, mark rounded speedups, reuse rows within the active witness, and bound live announcements.
+- Put the demo command and direct ZIP opening paths above the README screenshot. Retain the maintainer-triggered workflow for attaching the verified ZIP to a tagged release.
+- Share witness prefixes in HTML, expand long paths on demand, and exercise the 24-regime benchmark in Chromium. Keep inactive controls stable during slider movement.
 - Measure construction, sweep, verification, rendering, and traced memory for three workloads, including a large graph with many regimes.
-- Scan historical filenames, annotated tags, and offline ZIP entries. Exercise concurrent snapshot publication in CI.
+- Scan historical filenames, annotated tags, and offline ZIP entries. Allow public GitHub no-reply addresses in Git identities while continuing to scan repository contents. Exercise concurrent analysis and import snapshots in CI.
 
 ## 0.1.0 - 2026-12-01
 
