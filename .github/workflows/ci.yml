@@ -28,7 +28,10 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
       - name: Reproduce the demo
-        run: python -m gatecurve demo --output-dir build/demo
+        run: |
+          python -m gatecurve demo --output-dir build/demo
+          python -m gatecurve verify --output-dir build/demo --check-report
+          cmp docs/gatecurve-demo.html build/demo/report.html
       - name: Check release files and reachable Git history
         run: python scripts/release_check.py --history
       - name: Reproduce the archived Actions case offline
@@ -49,8 +52,9 @@ jobs:
           snapshot="$import_dir/$generation"
           python -m gatecurve analyze "$snapshot/workflow.json" --output-dir build/black \
             --provenance "$snapshot/provenance.json" --title 'Black CI on Windows ARM'
-          python -m gatecurve verify --output-dir build/black
+          python -m gatecurve verify --output-dir build/black --check-report
           cmp examples/real-actions/report.html build/black/report.html
+          python examples/real-actions/comparison/compare.py
       - name: Validate the installed wheel outside the checkout
         shell: bash
         run: |
@@ -101,11 +105,13 @@ jobs:
           python -m scripts.benchmark
           python -m scripts.benchmark --near-cap-report build/near-cap/report.html
           python -m scripts.benchmark --large-multi-report build/large-multi/report.html
+          python -m scripts.benchmark --many-regime-report build/many-regimes/report.html
           npm install --prefix build/browser --no-package-lock --no-audit --no-fund playwright@1.65.1
           build/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
           PLAYWRIGHT_MODULE="$PWD/build/browser/node_modules/playwright/index.mjs" \
             node scripts/browser_smoke.mjs build/demo/report.html build/half-switch/report.html \
-              build/seven-regimes/report.html build/near-cap/report.html build/large-multi/report.html
+              build/seven-regimes/report.html build/near-cap/report.html build/large-multi/report.html \
+              build/many-regimes/report.html
 
   windows-snapshot:
     runs-on: windows-2025

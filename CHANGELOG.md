@@ -15,6 +15,10 @@
 - Share witness prefixes in HTML, expand long paths on demand, and exercise the 24-regime benchmark in Chromium. Keep inactive controls stable during slider movement.
 - Measure construction, sweep, verification, rendering, and traced memory for three workloads, including a large graph with many regimes.
 - Scan historical filenames, annotated tags, and offline ZIP entries. Allow public GitHub no-reply addresses in Git identities while continuing to scan repository contents. Exercise concurrent analysis and import snapshots in CI.
+- Capture public Actions timings and their commit-pinned workflow, draft static dependencies, and preserve edited plans by default. Require an explicit reviewed marker and plan schema version before import.
+- Replay Black from paired import snapshots, add optional report digest verification, and bundle the Black capture, reviewed plan, timing sidecar, and source digests with the offline reports.
+- Compare three successful Black attempts with identical pinned workflow contents and reproduce the exact model cutoffs offline.
+- Add a standalone demo HTML download and a keyboard-accessible exact switch menu for dense reports. Measure full CLI publication time and disk output for a 179,838-edge, 24-regime workload.
 
 ## 0.1.0 - 2026-12-01
 

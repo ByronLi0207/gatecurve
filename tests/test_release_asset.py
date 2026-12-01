@@ -1,5 +1,6 @@
 """Check the distributable offline reports through their documented build command."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -8,7 +9,7 @@ from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 
-from gatecurve.formats import parse_workflow, verify_certificate
+from gatecurve.formats import parse_actions_provenance, parse_workflow, verify_certificate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +29,10 @@ def test_release_archive_is_deterministic_and_contains_two_verified_reports(tmp_
         assert result.returncode == 0, result.stderr
 
     assert first.read_bytes() == second.read_bytes()
-    expected = {"LICENSE", "README.txt"}
+    expected = {
+        "LICENSE", "README.txt", "black/plan.json", "black/capture.json", "black/replay.json",
+        "black/provenance.json",
+    }
     for case in ("demo", "black"):
         expected.update(f"{case}/{name}" for name in ("report.html", "workflow.json", "certificate.json"))
 
@@ -48,6 +52,12 @@ def test_release_archive_is_deterministic_and_contains_two_verified_reports(tmp_
             assert "<script src=" not in report
             assert '<link rel="stylesheet"' not in report
 
+        evidence = json.loads(archive.read("black/replay.json"))
+        for field, name in (("plan_sha256", "plan.json"), ("capture_sha256", "capture.json")):
+            assert evidence[field] == sha256(archive.read(f"black/{name}")).hexdigest()
+        workflow = parse_workflow(json.loads(archive.read("black/workflow.json")))
+        provenance = parse_actions_provenance(workflow, json.loads(archive.read("black/provenance.json")))
+        assert provenance["observed_span_ms"] == 295_000
         black_html = archive.read("black/report.html")
         assert black_html == (ROOT / "examples" / "real-actions" / "report.html").read_bytes()
         black = black_html.decode("utf-8")

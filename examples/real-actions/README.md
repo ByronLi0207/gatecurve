@@ -10,24 +10,27 @@ In this run, the Python 3.11 test on `windows-11-arm` took 278 seconds. The cove
 | Dependency-only model at 2x for the slowest job | 193 s |
 | Dependency-only floor with that job set to zero time | 193 s |
 
-The earliest observed job started at 21:47:08 UTC. The targeted test began one second later. Coverage began three seconds after that test finished, and it was the last job to finish at 21:52:03 UTC. Those four seconds account for the gap in this archive. The model assumes unlimited runners and starts each job as soon as its prerequisites finish. One successful run describes the selected attempt. A CI change would still need to be measured across runs.
+The earliest observed job started at 21:47:08 UTC. The targeted test began one second later. Coverage began three seconds after that test finished, and it was the last job to finish at 21:52:03 UTC. Those four seconds account for the gap in this archive. The model assumes unlimited runners and starts each job as soon as its prerequisites finish. Three first attempts with byte-identical workflow definitions reached the modeled floor before 2x. The floor witness varied between Windows 3.11 and 3.12. [Three-run comparison](comparison/README.md)
 
 ## Reproduce offline
 
 Run from the Gatecurve checkout root. The bundled archive carries every job from this attempt. The plan maps the archived display names to unique local IDs and expands the workflow's `needs: test` into every test matrix cell. A PyPy Windows ARM cell is excluded by the source matrix. The four `uvloop` rows are independent in this push.
 
 ```sh
-python -m gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json --output build/black-workflow.json --provenance-output build/black-provenance.json
-python -m gatecurve analyze build/black-workflow.json --output-dir build/black \
-  --provenance build/black-provenance.json --title "Black CI on Windows ARM"
-python -m gatecurve verify --output-dir build/black
+import_dir=build/black-import
+python -m gatecurve import-actions examples/real-actions/plan.json \
+  examples/real-actions/capture.json --output-dir "$import_dir"
+generation=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["generation"])' "$import_dir/current.json")
+python -m gatecurve analyze "$import_dir/$generation/workflow.json" --output-dir build/black \
+  --provenance "$import_dir/$generation/provenance.json" --title "Black CI on Windows ARM"
+python -m gatecurve verify --output-dir build/black --check-report
 ```
 
 Open `build/black/report.html` to inspect the curve and the two witness paths. CI also compares the generated file against the [checked-in offline report](report.html).
 
 ## Provenance
 
-The observed jobs came from the first attempt of the Black project's November 27, 2026 `test` push workflow, at commit `573c81eb4628d376165c6c4f6e2893801c150d0f`. The attempt-specific REST response was downloaded without authentication on December 1, 2026 UTC. It returned 28 completed, successful jobs on one page and included attempt number 1 on every row. The bundled JSON keeps the exact identifiers, names, statuses, attempt numbers, and timestamps, sorted by job name. It excludes logs, steps, runner metadata, and workflow source. The plan records the dependency facts of the MIT-licensed source. [Public run](https://github.com/psf/black/actions/runs/46072515738/attempts/1) · [Attempt jobs API](https://api.github.com/repos/psf/black/actions/runs/46072515738/attempts/1/jobs?per_page=100) · [Pinned workflow](https://github.com/psf/black/blob/573c81eb4628d376165c6c4f6e2893801c150d0f/.github/workflows/test.yml#L31-L104) · [Upstream MIT license](https://github.com/psf/black/blob/573c81eb4628d376165c6c4f6e2893801c150d0f/LICENSE).
+The observed jobs came from the first attempt of the Black project's November 27, 2026 `test` push workflow, at commit `573c81eb4628d376165c6c4f6e2893801c150d0f`. The attempt-specific REST response was downloaded without authentication on December 1, 2026 UTC. It returned 28 completed, successful jobs on one page and included attempt number 1 on every row. The bundled JSON keeps the exact identifiers, names, statuses, attempt numbers, and timestamps, sorted by job name. It excludes logs, steps, runner metadata, and workflow source. The plan records the dependency facts of the MIT-licensed source. The replay metadata records the attempt URL, pinned workflow SHA-256, and capture and plan file digests. [Replay metadata](replay.json) · [Public run](https://github.com/psf/black/actions/runs/46072515738/attempts/1) · [Attempt jobs API](https://api.github.com/repos/psf/black/actions/runs/46072515738/attempts/1/jobs?per_page=100) · [Pinned workflow](https://github.com/psf/black/blob/573c81eb4628d376165c6c4f6e2893801c150d0f/.github/workflows/test.yml#L31-L104) · [Upstream MIT license](https://github.com/psf/black/blob/573c81eb4628d376165c6c4f6e2893801c150d0f/LICENSE).
 
 To check the preserved data against GitHub while it is available, retrieve the public page into an ignored build directory and compare its projected fields with the checked-in archive. For another run, retain every page returned by the attempt-specific endpoint. [GitHub job endpoint documentation](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt) · [REST pagination documentation](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api).
 

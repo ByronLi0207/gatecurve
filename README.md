@@ -9,7 +9,7 @@ From a checkout with Python 3.9 or newer, generate the interactive report.
 python -m gatecurve demo
 ```
 
-Open `build/demo/report.html` at **2×**. Or download and extract the ZIP and open `demo/report.html` or `black/report.html`. [Download the offline reports ZIP](docs/gatecurve-offline-reports.zip?raw=true)
+Open `build/demo/report.html`. Choose **Baseline** for 350 seconds, **2×** for 228 seconds, or the **5×** entry in the exact switch menu for the 200-second floor. You can open the standalone HTML directly after downloading it, or extract the ZIP for both reports. [Download the demo HTML](docs/gatecurve-demo.html?raw=true) · [Download the offline reports ZIP](docs/gatecurve-offline-reports.zip?raw=true)
 
 ![Gatecurve report for the synthetic release pipeline. A 2x speedup of three targeted jobs reduces the modeled duration from 350 s to 228 s. The curve changes critical path three times and levels off at 200 s.](docs/gatecurve-report.png)
 
@@ -20,8 +20,10 @@ In the bundled synthetic pipeline, doubling the speed of three jobs saves **122 
 The command prints the report, workflow, and certificate paths from one pinned snapshot. Verify the current snapshot through `current.json`.
 
 ```sh
-python -m gatecurve verify --output-dir build/demo
+python -m gatecurve verify --output-dir build/demo --check-report
 ```
+
+Verification recomputes the certificate against the normalized workflow. `--check-report` also checks the HTML bytes against the snapshot digest.
 
 For the test suite, install the test extra in a virtual environment and run `python -m pytest -q`. [Test setup](CONTRIBUTING.md)
 
@@ -65,11 +67,13 @@ Omitted `needs` and `target` default to `[]` and `false`. The positive-width reg
 This example uses public GitHub Actions timing facts from one successful run of Black. Imports require successful jobs, unique display names, and a one-to-one match with the plan. Black's expanded plan links the 23 test matrix jobs to coverage. Four other jobs finish independently. [Recorded timing facts, plan, and sources](examples/real-actions/README.md)
 
 ```sh
-python -m gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json \
-  --output build/black-workflow.json --provenance-output build/black-provenance.json
-python -m gatecurve analyze build/black-workflow.json --output-dir build/black \
-  --provenance build/black-provenance.json --title "Black CI on Windows ARM"
-python -m gatecurve verify --output-dir build/black
+import_dir=build/black-import
+python -m gatecurve import-actions examples/real-actions/plan.json \
+  examples/real-actions/capture.json --output-dir "$import_dir"
+generation=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["generation"])' "$import_dir/current.json")
+python -m gatecurve analyze "$import_dir/$generation/workflow.json" --output-dir build/black \
+  --provenance "$import_dir/$generation/provenance.json" --title "Black CI on Windows ARM"
+python -m gatecurve verify --output-dir build/black --check-report
 ```
 
 | Reading | Duration |
@@ -78,11 +82,11 @@ python -m gatecurve verify --output-dir build/black
 | Modeled baseline in the declared dependency graph | 291 s |
 | Modeled duration at and beyond a 139/90× speedup of Windows ARM Python 3.11 | 193 s |
 
-The model suggests capping work on that one matrix job once it saves 98 seconds. Any further reduction in the modeled pipeline would also require work on another job. The archive records one run, and these savings come from a timing intervention in the model. [Black HTML source to download and open locally](examples/real-actions/report.html?raw=true)
+The model suggests capping work on that one matrix job once it saves 98 seconds. Any further reduction in the modeled pipeline would also require work on another job. In three comparable first attempts, the modeled floor started between about 1.27× and 1.54×. [Three-run comparison](examples/real-actions/comparison/README.md) · [Black HTML source to download and open locally](examples/real-actions/report.html?raw=true)
 
 ### Build the offline report archive
 
-From the checkout, generate a ZIP containing the synthetic demo and Black reports, their normalized workflows, and their verified certificates.
+From the checkout, generate a ZIP containing both reports, their normalized workflows and verified certificates, and the Black capture, reviewed plan, timing sidecar, and source digests.
 
 ```sh
 python -m scripts.build_release_asset
@@ -92,13 +96,14 @@ Extract `build/release/gatecurve-offline-reports.zip` and open `black/report.htm
 
 ### Use your own archived Actions timings
 
-Archive all response pages from one successful attempt with unique display names. Draft the plan from that archive.
+Capture one successful public attempt and draft a plan from the pinned workflow.
 
 ```sh
-gatecurve draft-actions-plan capture.json --output plan.json
+python -m pip install '.[actions]'
+gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir build/actions-capture
 ```
 
-Check the draft against the workflow at the recorded commit. Fill in `needs` and `target`, then set `reviewed` to `true` before importing. Use `import-actions --output-dir` for one snapshot containing the workflow and timing sidecar. An optional capture envelope records the run and attempt IDs for consistency checks against available row metadata. Gatecurve checks job counts, unique identities and that declared prerequisites finish before their dependents start. Job durations use runner start and completion times. [Capture and matrix mapping](docs/actions.md)
+Check the suggested dependencies against the pinned workflow and select your targets. The importer requires `"schema_version": 1` and `"reviewed": true`. It publishes the normalized workflow and timing sidecar together when you pass `--output-dir`. You can also draft offline from an archive with `draft-actions-plan`. [Capture, matrix mapping, and verification](docs/actions.md)
 
 ## How it works
 
@@ -117,7 +122,7 @@ Scope comparison checked against the linked project documentation on 2026-12-01.
 ## Limits
 
 - Durations are deterministic and remain fixed except for the common multiplier on targeted jobs. The model starts each job as soon as its prerequisites finish and assumes unlimited runners. Treat modeled savings as conditional on these assumptions.
-- Dependencies and matrix expansions must be declared in the input. Gatecurve does not parse workflow YAML or model queueing, concurrency limits, approvals, retries, or cache variability.
+- The model uses the declared dependencies. The Actions draft helper handles static matrices and literal dependencies. Queueing, concurrency limits, approvals, retries, and cache variability are outside the model.
 - Validation accepts 1–10,000 jobs and up to 200,000 edges. Runtime and report size grow with the number of distinct regimes and witness lengths. The plot projects exact coordinates onto screen pixels. The table preserves exact interval bounds and coefficients.
 - Each interval gets one witness. Multiple paths can tie on an interval or at an isolated point.
 

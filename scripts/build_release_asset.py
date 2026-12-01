@@ -1,6 +1,7 @@
 """Build a reproducible release ZIP with two standalone reports and certificates."""
 
 import argparse
+from hashlib import sha256
 import os
 from pathlib import Path
 import sys
@@ -10,7 +11,9 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 from gatecurve.actions import import_actions_with_provenance
 from gatecurve.core import Workflow, sweep
 from gatecurve.demo import demo_workflow
-from gatecurve.formats import certificate_data, json_text, read_json, verify_certificate, workflow_data
+from gatecurve.formats import (
+    actions_provenance_data, certificate_data, json_text, read_json, verify_certificate, workflow_data,
+)
 from gatecurve.publication import check_destinations
 from gatecurve.report import make_html
 
@@ -28,6 +31,8 @@ public GitHub Actions attempt with 28 successful jobs.
 https://github.com/psf/black/actions/runs/46072515738/attempts/1
 
 Each report includes a normalized workflow and a matching certificate.
+Black also includes its capture, reviewed plan, and timing sidecar. Its
+replay manifest records the public source and original input hashes.
 With Gatecurve available, verify either pair from the extracted folder.
 
     python -m gatecurve verify demo/workflow.json demo/certificate.json
@@ -51,10 +56,22 @@ def build_release_asset(output: Path) -> None:
     license_path = ROOT / "LICENSE"
     plan_path = BLACK_SOURCE / "plan.json"
     jobs_path = BLACK_SOURCE / "capture.json"
-    check_destinations([output], [license_path, plan_path, jobs_path])
+    replay_path = BLACK_SOURCE / "replay.json"
+    check_destinations([output], [license_path, plan_path, jobs_path, replay_path])
+    evidence = read_json(replay_path)
+    for key, path in (("plan_sha256", plan_path), ("capture_sha256", jobs_path)):
+        if not isinstance(evidence, dict) or evidence.get(key) != sha256(path.read_bytes()).hexdigest():
+            raise ValueError(f"Black replay evidence does not match {path.name}")
 
     black, provenance = import_actions_with_provenance(read_json(plan_path), read_json(jobs_path))
-    files = {"LICENSE": license_path.read_bytes(), "README.txt": README.encode("utf-8")}
+    files = {
+        "LICENSE": license_path.read_bytes(),
+        "README.txt": README.encode("utf-8"),
+        "black/replay.json": replay_path.read_bytes(),
+        "black/plan.json": plan_path.read_bytes(),
+        "black/capture.json": jobs_path.read_bytes(),
+        "black/provenance.json": json_text(actions_provenance_data(black, provenance)).encode("utf-8"),
+    }
     for folder, workflow, title, timing in (
         ("demo", demo_workflow(), "Release pipeline", None),
         ("black", black, "Black CI on Windows ARM", provenance),

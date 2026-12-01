@@ -157,7 +157,7 @@ def main():
     def scan_binary(label, data):
         record(label, {"credential patterns": len(CREDENTIAL.findall(data.decode("latin-1")))})
 
-    def scan_zip(label, data):
+    def scan_zip(label, data, *, historical=False):
         if len(data) > ZIP_LIMIT:
             errors.append(f"{label}: ZIP exceeds the 2 MiB scan limit")
             return
@@ -167,7 +167,12 @@ def main():
                 names = [entry.orig_filename for entry in entries]
                 for name in names:
                     record(f"{label}: ZIP member name", findings(name, private_terms))
-                if len(names) != len(ZIP_MEMBERS) or set(names) != ZIP_MEMBERS:
+                members = set(names)
+                current_members = ZIP_MEMBERS | {
+                    "black/plan.json", "black/capture.json", "black/replay.json", "black/provenance.json",
+                }
+                allowed_members = (ZIP_MEMBERS, current_members) if historical else (current_members,)
+                if len(names) != len(members) or members not in allowed_members:
                     errors.append(f"{label}: unexpected or duplicate ZIP members")
                     return
                 if archive.comment or any(entry.comment or entry.extra for entry in entries):
@@ -273,7 +278,7 @@ def main():
                     continue
                 data = git("cat-file", "blob", oid)
                 if oid in archive_blobs or data.startswith(b"PK\x03\x04"):
-                    scan_zip(label, data)
+                    scan_zip(label, data, historical=True)
                 elif data.startswith(b"\x89PNG\r\n\x1a\n"):
                     issue = check_png(data)
                     if issue:
