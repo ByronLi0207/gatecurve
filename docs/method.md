@@ -36,3 +36,20 @@ The verifier checks the digest, coverage, increasing slopes, and the declared pa
 Job IDs are case-sensitive and match `[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}`. Durations range from 0 to 1,000,000,000,000 ms. Zero-duration jobs remain part of the graph. Disconnected components are allowed. Workflow completion is the maximum of all sink finish times. Use a dedicated input graph if you want to model completion of just one downstream gate.
 
 The Actions importer expects each archived job to include positive integer `id` and `run_id`, exact display `name`, `status`, `conclusion`, and `started_at` and `completed_at` with timezones. Archive timestamp differences must be whole milliseconds. The imported graph uses the dependency plan you supply. Expand matrix jobs to their distinct display names and declare the actual job-to-job dependencies.
+
+
+## Reproducible scale checks
+
+```sh
+python -m scripts.benchmark
+```
+
+The script uses generated inputs and prints sweep time, verification time, and standalone HTML size for two workloads. The first approaches the node and edge validation caps. The second shares a long prefix across many regimes so the report still contains a separate witness for each interval. Times exclude graph construction and HTML rendering and vary by machine.
+
+
+| Workload | Jobs | Dependencies | Regimes | Longest witness | Sweep | Verify | HTML bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Near edge cap | 10,000 | 199,790 | 1 | 10,000 jobs | 0.063 s | 0.043 s | 1,274,062 |
+| Long witnesses, many regimes | 448 | 447 | 96 | 258 jobs | 0.061 s | 0.039 s | 800,176 |
+
+One local run on Apple arm64 with CPython 3.9.6 supplied the timings. Regime count varies independently of the graph validation caps.

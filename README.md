@@ -6,6 +6,8 @@
 
 In the bundled release pipeline, doubling the speed of three jobs saves **122 seconds**. Beyond **5×**, speeding them up further saves nothing because the security scan sets the finish time. Gatecurve calculates every switch between these regimes, shows which jobs set the finish time, and exports a certificate you can check separately.
 
+On a public Black CI run, the model found that a 278-second Windows ARM test stops setting the finish time at about **1.54×**. At that point the Windows x64 test becomes a bottleneck and the modeled pipeline reaches **193 seconds**. [Replay Black's CI run](#replay-blacks-ci-run)
+
 ## Run the demo
 
 From a checkout with Python 3.9 or newer:
@@ -17,11 +19,19 @@ python -m gatecurve demo
 Open `build/demo/report.html`. The report opens at **2×**. Move the slider or click an exact fraction to inspect the critical path at that point. The same command writes `workflow.json` and `certificate.json`. The nine jobs and their timings are synthetic. The screenshot above was captured from the generated report.
 
 ```text
-Baseline 350 s  |  Zero-time limit 200 s
+Modeled baseline 350 s  |  Zero-time limit 200 s
 4 path segments  |  3 interior switches
 Report       build/demo/report.html
 Certificate  build/demo/certificate.json
 ```
+
+Verify the bundled demo certificate and run the tests from the checkout.
+
+```sh
+python -m gatecurve verify build/demo/workflow.json build/demo/certificate.json
+```
+
+For the test suite, install the test extra in a virtual environment and run `python -m pytest -q`. [Test setup](CONTRIBUTING.md)
 
 ## Install
 
@@ -58,17 +68,29 @@ gatecurve verify workflow.json build/report/certificate.json
 
 Omitted `needs` and `target` default to `[]` and `false`. The positive-width regimes cover exactly `[0, 1]` in retained duration. Here `1` keeps the original timing, `1/2` doubles speed, and `0` models the zero-time limit. Each region reports a witness job path, its unscaled and targeted durations, and exact rational interval bounds. At a switch the adjacent witnesses tie.
 
-### Use archived GitHub Actions timings
+### Replay Black's CI run
 
-Supply a JSON plan that maps exact Actions display names to job IDs and dependencies. Pair it with the saved response from an attempt-specific job-list endpoint. Gatecurve also accepts a JSON array of response pages from the same attempt.
+This example uses public GitHub Actions timing facts from one successful run of Black. Its expanded dependency plan links the 23 test matrix jobs to coverage. Four other jobs finish independently. [Recorded timing facts, plan, and sources](examples/real-actions/README.md)
 
 ```sh
-gatecurve import-actions examples/actions-plan.json examples/actions-jobs.json \
-  --output build/imported.json
-gatecurve analyze build/imported.json --output-dir build/actions
+python -m gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json \
+  --output build/black-workflow.json
+python -m gatecurve analyze build/black-workflow.json --output-dir build/black \
+  --title "Black CI on Windows ARM"
+python -m gatecurve verify build/black-workflow.json build/black/certificate.json
 ```
 
-The examples are synthetic and reproduce the bundled curve. The adapter checks complete pagination and unique job matches, and includes only archives whose declared jobs completed successfully. It computes each duration from the job's start and completion timestamps. Runner wait before start is outside that interval. GitHub's response may omit the attempt number, so retain the source attempt when archiving pages. [GitHub's workflow-jobs REST reference](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+| Reading | Duration |
+| --- | ---: |
+| Observed first job start to last job completion | 295 s |
+| Modeled baseline in the declared dependency graph | 291 s |
+| Modeled duration at and beyond a 139/90× speedup of Windows ARM Python 3.11 | 193 s |
+
+The model suggests capping work on that one matrix job once it saves 98 seconds. Any further reduction in the modeled pipeline would also require work on another job. The archive records one run, and these savings come from a timing intervention in the model. [Download the offline HTML report](examples/real-actions/report.html)
+
+### Use your own archived Actions timings
+
+Supply a JSON plan that maps exact Actions display names to job IDs and dependencies. Archive one run attempt and include all its response pages. An optional capture envelope records the run and attempt IDs for consistency checks against available row metadata. Gatecurve checks job counts, unique identities and that declared prerequisites finish before their dependents start. Job durations use runner start and completion times. [Capture and matrix mapping](docs/actions.md)
 
 ## How it works
 
@@ -86,7 +108,8 @@ The tests reproduce the published **32-unit** CPM example from Carnegie Mellon's
 
 - Durations are deterministic and remain fixed except for the common multiplier on targeted jobs. The model starts each job as soon as its prerequisites finish and assumes unlimited runners. Treat modeled savings as conditional on these assumptions.
 - Dependencies and matrix expansions must be declared in the input. Gatecurve does not parse workflow YAML or model queueing, concurrency limits, approvals, retries, or cache variability.
-- Inputs support 1–10,000 jobs and up to 200,000 edges. Runtime and report size grow with the number of distinct regimes and witness lengths. The plot projects exact coordinates onto screen pixels. The table preserves exact interval bounds and coefficients.
+- Validation accepts 1–10,000 jobs and up to 200,000 edges. Runtime and report size grow with the number of distinct regimes and witness lengths. The plot projects exact coordinates onto screen pixels. The table preserves exact interval bounds and coefficients.
+- The CLI stages report outputs, serializes writers sharing an output directory, and restores prior files if a replacement fails. Use a distinct output directory for each run when reading a matching report and certificate during publication.
 - Each interval gets one witness. Multiple paths can tie on an interval or at an isolated point.
 
 ## Citation

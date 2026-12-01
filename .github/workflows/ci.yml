@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -28,5 +29,45 @@ jobs:
         run: python -m pytest -q
       - name: Reproduce the demo
         run: python -m gatecurve demo --output-dir build/demo
-      - name: Check release files
-        run: python scripts/release_check.py
+      - name: Check release files and reachable Git history
+        run: python scripts/release_check.py --history
+      - name: Reproduce the archived Actions case offline
+        shell: bash
+        run: |
+          python -m gatecurve import-actions examples/real-actions/plan.json \
+            examples/real-actions/capture.json --output build/black-workflow.json
+          python -m gatecurve analyze build/black-workflow.json --output-dir build/black \
+            --title 'Black CI on Windows ARM'
+          python -m gatecurve verify build/black-workflow.json build/black/certificate.json
+          cmp examples/real-actions/report.html build/black/report.html
+      - name: Validate the installed wheel outside the checkout
+        shell: bash
+        run: |
+          wheel_dir="$(mktemp -d "$RUNNER_TEMP/gatecurve-wheel.XXXXXX")"
+          trap 'rm -rf "$wheel_dir"' EXIT
+          python -m pip wheel --no-deps --wheel-dir "$wheel_dir" .
+          python -m venv "$wheel_dir/venv"
+          "$wheel_dir/venv/bin/python" -m pip install --no-deps --no-index "$wheel_dir"/gatecurve-*.whl
+          source_demo="$PWD/build/demo"
+          mkdir "$wheel_dir/run"
+          cd "$wheel_dir/run"
+          gatecurve="$wheel_dir/venv/bin/gatecurve"
+          "$gatecurve" demo --output-dir demo
+          "$gatecurve" verify demo/workflow.json demo/certificate.json
+          for artifact in workflow.json certificate.json report.html; do
+            cmp "$source_demo/$artifact" "demo/$artifact"
+          done
+          printf '%s\n' 'Source and installed-wheel demo artifacts are byte-identical.'
+      - uses: actions/setup-node@v6
+        if: matrix.python-version == '3.13'
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Exercise the standalone report in Chromium
+        if: matrix.python-version == '3.13'
+        shell: bash
+        run: |
+          npm install --prefix build/browser --no-package-lock --no-audit --no-fund playwright@1.65.1
+          build/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          PLAYWRIGHT_MODULE="$PWD/build/browser/node_modules/playwright/index.mjs" \
+            node scripts/browser_smoke.mjs build/demo/report.html
