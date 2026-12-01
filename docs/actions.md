@@ -1,6 +1,6 @@
 # Capture a GitHub Actions attempt
 
-Gatecurve imports archived timings with an expanded dependency plan. The [Black example](../examples/real-actions/README.md) includes both inputs and replays offline. To capture another successful public attempt, install the optional YAML dependency and use the attempt number from the run URL. The workflow commit must be in the requested repository.
+Gatecurve imports archived timings with an expanded dependency plan. The [Black example](../examples/real-actions/README.md) includes both inputs and replays offline with the base install. The optional `actions` extra installs PyYAML for public capture and drafting with `--workflow`. To capture another successful public attempt, use the attempt number from the run URL. The workflow commit must be in the requested repository.
 
 ```sh
 python -m pip install '.[actions]'
@@ -8,7 +8,7 @@ cache=build/actions-capture/psf-black-46072515738-1
 python -m gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir "$cache"
 ```
 
-The command reads the public attempt record, every page of its jobs, and the workflow file at the recorded commit. It writes the projected job rows to `capture.json`, the pinned workflow to `workflow.yml`, and the source URL, commit, and SHA-256 digests to `source.json`. Retry a failed download with the same arguments to reuse the cache. Keep `.capture-cache/` local because raw responses can include runner details and other metadata. Check the projected job labels and workflow for sensitive values before sharing. [GitHub attempt jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+The command reads the public attempt record, every page of its jobs, and the workflow file at the recorded commit. It writes the projected job rows to `capture.json`, the pinned workflow to `workflow.yml`, and the source URL, commit, and SHA-256 digests to `source.json`. Retry with the same arguments to reuse valid cached pages and fetch invalid or missing pages again. Keep `.capture-cache/` local because raw responses can include runner details and other metadata. Check the projected job labels and workflow for sensitive values before sharing. [GitHub attempt jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
 
 ## Review the expanded plan
 
@@ -41,6 +41,6 @@ python -m gatecurve analyze "$import_dir/$generation/workflow.json" \
 python -m gatecurve verify --output-dir "$report_dir" --check-report
 ```
 
-Open `"$report_dir/report.html"` in a browser. The imported workflow and its timing sidecar share the generation selected by `current.json`. You can also give explicit filenames with `import-actions --output workflow.json --provenance-output provenance.json`.
+Open `"$report_dir/report.html"` in a browser. The imported workflow and its timing sidecar share the generation selected by `current.json`. Give import and analysis separate output directories so each publishes its own type of snapshot. You can also give explicit filenames with `import-actions --output workflow.json --provenance-output provenance.json`.
 
 The certificate verifies modeled timings and critical paths against the normalized workflow. `--check-report` also checks that the HTML bytes match the selected analysis generation. The sidecar supplies archived display labels and the span from the earliest start to the latest finish. Gatecurve compares the declared span with the modeled baseline and rejects a span below it. Keep the capture URL and source digests with the archive to support provenance checks. [Snapshot verification](method.md#read-a-published-snapshot)

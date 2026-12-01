@@ -7,12 +7,19 @@ import shutil
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import mkdtemp
+from typing import Optional
 
 from .formats import json_text, read_json
 
 CURRENT = "current.json"
 GENERATIONS = ".gatecurve-generations"
 GENERATION_PATH = re.compile(r"\.gatecurve-generations/[0-9a-f]{64}")
+ANALYSIS = "analysis"
+ACTIONS_IMPORT = "actions-import"
+_SNAPSHOT_ARTIFACTS = {
+    ANALYSIS: ("workflow.json", "certificate.json", "report.html"),
+    ACTIONS_IMPORT: ("workflow.json", "provenance.json"),
+}
 
 
 def check_destinations(destinations, inputs):
@@ -41,30 +48,49 @@ def _writer_lock(output: Path):
         yield  # Closing the file releases the lock on both platforms.
 
 
-def _generation_from_pointer(path: Path) -> Path:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"{CURRENT} must be a regular file")
-    try:
-        pointer = read_json(path)
-        if (
-            isinstance(pointer, dict)
-            and set(pointer) == {"schema_version", "generation"}
-            and type(pointer["schema_version"]) is int
-            and pointer["schema_version"] == 1
-            and isinstance(pointer["generation"], str)
-            and GENERATION_PATH.fullmatch(pointer["generation"])
-        ):
-            return path.parent / pointer["generation"]
-    except ValueError:
-        pass
-    raise ValueError(f"{CURRENT} does not contain a Gatecurve snapshot pointer")
-
-
-def current_generation(output: Path) -> Path:
-    """Resolve the pointer once and return a complete generation directory."""
-    generation = _generation_from_pointer(output / CURRENT)
+def _check_generation_directory(generation: Path) -> None:
     if generation.is_symlink() or generation.parent.is_symlink() or not generation.is_dir():
         raise ValueError("current snapshot directory is unavailable")
+
+
+def _legacy_snapshot_kind(generation: Path) -> str:
+    _check_generation_directory(generation)
+    files = {path.name for path in generation.iterdir() if path.is_file() and not path.is_symlink()}
+    matching = [kind for kind, names in _SNAPSHOT_ARTIFACTS.items() if files.issuperset(names)]
+    if len(matching) != 1:
+        raise ValueError("cannot determine the kind of the legacy snapshot. Use a separate --output-dir")
+    return matching[0]
+
+
+def _read_pointer(path: Path) -> tuple[Path, str]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{CURRENT} must be a regular file")
+    invalid = f"{CURRENT} does not contain a Gatecurve snapshot pointer"
+    try:
+        pointer = read_json(path)
+    except ValueError as exc:
+        raise ValueError(invalid) from exc
+    if not isinstance(pointer, dict):
+        raise ValueError(invalid)
+    version, relative = pointer.get("schema_version"), pointer.get("generation")
+    if type(version) is not int or not isinstance(relative, str) or not GENERATION_PATH.fullmatch(relative):
+        raise ValueError(invalid)
+    generation = path.parent / relative
+    if version == 1 and set(pointer) == {"schema_version", "generation"}:
+        return generation, _legacy_snapshot_kind(generation)
+    if version == 2 and set(pointer) == {"schema_version", "generation", "kind"}:
+        kind = pointer["kind"]
+        if isinstance(kind, str) and kind in _SNAPSHOT_ARTIFACTS:
+            return generation, kind
+    raise ValueError(invalid)
+
+
+def current_generation(output: Path, *, expected_kind: Optional[str] = None) -> Path:
+    """Resolve the pointer once and require the requested artifact kind."""
+    generation, kind = _read_pointer(output / CURRENT)
+    if expected_kind is not None and kind != expected_kind:
+        raise ValueError(f"{output} contains an {kind} snapshot. Use the output directory from gatecurve analyze or demo")
+    _check_generation_directory(generation)
     return generation
 
 
@@ -75,7 +101,7 @@ def _generation_digest(artifacts: dict[str, str]) -> str:
 def check_report_generation(generation: Path) -> None:
     """Check report bytes against the selected snapshot's content address."""
     artifacts = {}
-    for name in ("workflow.json", "certificate.json", "report.html"):
+    for name in _SNAPSHOT_ARTIFACTS[ANALYSIS]:
         path = generation / name
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"the report generation needs a regular {name} file")
@@ -174,8 +200,10 @@ def replace_outputs(contents: dict[Path, str], inputs) -> None:
         _replace_batch(replacements, backups)
 
 
-def publish(output: Path, artifacts: dict[str, str], inputs, *, aliases: tuple[str, ...]) -> Path:
+def publish(output: Path, artifacts: dict[str, str], inputs, *, kind: str, aliases: tuple[str, ...]) -> Path:
     """Keep immutable artifacts together and replace their current pointer last."""
+    if kind not in _SNAPSHOT_ARTIFACTS or artifacts.keys() != set(_SNAPSHOT_ARTIFACTS[kind]):
+        raise ValueError(f"unexpected artifacts for snapshot kind {kind!r}")
     destinations = [output / name for name in aliases]
     current = output / CURRENT
     check_destinations([*destinations, current], inputs)
@@ -185,12 +213,14 @@ def publish(output: Path, artifacts: dict[str, str], inputs, *, aliases: tuple[s
     generation_path = Path(GENERATIONS) / digest
     generation = output / generation_path
     contents = {name: text.encode("utf-8") for name, text in artifacts.items()}
-    pointer = json_text({"schema_version": 1, "generation": generation_path.as_posix()})
+    pointer = json_text({"schema_version": 2, "kind": kind, "generation": generation_path.as_posix()})
 
     with _writer_lock(output):
         check_destinations([*destinations, current], inputs)
         if current.exists():
-            _generation_from_pointer(current)
+            _, current_kind = _read_pointer(current)
+            if current_kind != kind:
+                raise ValueError(f"{output} already contains an {current_kind} snapshot. Use a separate --output-dir for {kind}")
         if generation.parent.is_symlink():
             raise ValueError("snapshot directory must not be a symbolic link")
         generation.parent.mkdir(exist_ok=True)

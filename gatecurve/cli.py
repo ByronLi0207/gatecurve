@@ -24,7 +24,14 @@ from .formats import (
     workflow_data,
 )
 from .publication import (
-    CURRENT, check_destinations, check_report_generation, current_generation, publish, replace_outputs,
+    ACTIONS_IMPORT,
+    ANALYSIS,
+    CURRENT,
+    check_destinations,
+    check_report_generation,
+    current_generation,
+    publish,
+    replace_outputs,
 )
 from .report import format_seconds, make_html
 
@@ -64,7 +71,7 @@ def _generate(workflow, output: Path, title: str, input_paths=(), include_workfl
     aliases = ("certificate.json", "report.html")
     if include_workflow:
         aliases += ("workflow.json",)
-    generation = publish(output, artifacts, input_paths, aliases=aliases)
+    generation = publish(output, artifacts, input_paths, kind=ANALYSIS, aliases=aliases)
 
     floor = segments[0].fixed_ms
     print(f"Modeled baseline {format_seconds(baseline)}  |  Zero-time limit {format_seconds(floor)}")
@@ -116,7 +123,7 @@ def _parser():
     check = commands.add_parser("verify", help="check a certificate against its input workflow")
     check.add_argument("workflow", type=Path, nargs="?")
     check.add_argument("certificate", type=Path, nargs="?")
-    check.add_argument("--output-dir", type=Path, help="verify the current generation's workflow and certificate")
+    check.add_argument("--output-dir", type=Path, help="verify the current analysis snapshot's workflow and certificate")
     check.add_argument("--check-report", action="store_true", help="also check the HTML bytes against the generation digest")
     return parser
 
@@ -184,6 +191,7 @@ def main(argv=None) -> int:
                     snapshot,
                     {"workflow.json": workflow_text, "provenance.json": provenance_text},
                     inputs,
+                    kind=ACTIONS_IMPORT,
                     aliases=(),
                 )
                 output = generation / "workflow.json"
@@ -206,7 +214,7 @@ def main(argv=None) -> int:
             if snapshot is not None:
                 if workflow_path is not None or certificate_path is not None:
                     raise ValueError("choose either --output-dir or the workflow and certificate paths")
-                generation = current_generation(snapshot)
+                generation = current_generation(snapshot, expected_kind=ANALYSIS)
                 workflow_path, certificate_path = generation / "workflow.json", generation / "certificate.json"
             if workflow_path is None or certificate_path is None:
                 raise ValueError("provide --output-dir or both workflow and certificate paths")

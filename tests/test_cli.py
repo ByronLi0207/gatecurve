@@ -156,7 +156,8 @@ def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch)
 
 def _current_snapshot(output):
     pointer = json.loads((output / "current.json").read_text())
-    assert pointer["schema_version"] == 1
+    assert pointer["schema_version"] == 2
+    assert pointer["kind"] in {"analysis", "actions-import"}
     generation = Path(pointer["generation"])
     assert generation.parent == Path(".gatecurve-generations")
     return output / generation
@@ -474,6 +475,66 @@ def test_import_snapshot_keeps_workflow_and_sidecar_paired(tmp_path):
         "--output-dir", tmp_path / "report",
     )
     assert analyzed.returncode == 0, analyzed.stderr
+
+
+@pytest.mark.parametrize("first_kind", ["analysis", "actions-import"])
+@pytest.mark.parametrize("legacy_pointer", [False, True])
+def test_publication_rejects_mixing_snapshot_kinds(tmp_path, first_kind, legacy_pointer):
+    source = ROOT / "examples" / "real-actions"
+    output = tmp_path / "output"
+    commands = {
+        "analysis": ["demo", "--output-dir", output],
+        "actions-import": ["import-actions", source / "plan.json", source / "capture.json", "--output-dir", output],
+    }
+    published = run(*commands[first_kind])
+    assert published.returncode == 0, published.stderr
+    current = output / "current.json"
+    pointer = json.loads(current.read_bytes())
+    generation = output / pointer["generation"]
+    if legacy_pointer:
+        current.write_text(json.dumps({"schema_version": 1, "generation": pointer["generation"]}))
+
+    previous = {path.relative_to(output): path.read_bytes() for path in output.rglob("*") if path.is_file()}
+    other_kind = next(kind for kind in commands if kind != first_kind)
+    rejected = run(*commands[other_kind])
+    assert rejected.returncode == 2 and "separate --output-dir" in rejected.stderr
+    assert first_kind in rejected.stderr and other_kind in rejected.stderr
+    assert {path.relative_to(output): path.read_bytes() for path in output.rglob("*") if path.is_file()} == previous
+
+    verification = run("verify", "--output-dir", output)
+    if first_kind == "analysis":
+        assert verification.returncode == 0, verification.stderr
+    else:
+        assert verification.returncode == 2 and "actions-import snapshot" in verification.stderr
+        assert "analyze" in verification.stderr
+
+    republished = run(*commands[first_kind])
+    assert republished.returncode == 0, republished.stderr
+    assert json.loads(current.read_bytes()) == {
+        "schema_version": 2, "kind": first_kind, "generation": pointer["generation"],
+    }
+    assert list(generation.parent.iterdir()) == [generation]
+
+
+def test_concurrent_first_publications_establish_one_snapshot_kind(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    source = ROOT / "examples" / "real-actions"
+    output = tmp_path / "output"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        analysis = executor.submit(run, "demo", "--output-dir", output)
+        imported = executor.submit(
+            run, "import-actions", source / "plan.json", source / "capture.json", "--output-dir", output,
+        )
+        results = {"analysis": analysis.result(timeout=20), "actions-import": imported.result(timeout=20)}
+
+    assert sorted(result.returncode for result in results.values()) == [0, 2]
+    pointer = json.loads((output / "current.json").read_bytes())
+    assert results[pointer["kind"]].returncode == 0
+    assert _current_snapshot(output).exists()
+    assert len(list((output / ".gatecurve-generations").iterdir())) == 1
+    rejected = next(result for result in results.values() if result.returncode != 0)
+    assert "separate --output-dir" in rejected.stderr
 
 
 def test_actions_report_rejects_observed_span_below_the_model(tmp_path):
