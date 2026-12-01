@@ -1,20 +1,15 @@
 from fractions import Fraction
+from pathlib import Path
 import re
 
 from gatecurve.core import Job, Workflow, sweep
+from gatecurve.formats import parse_workflow, read_json
 from gatecurve.report import make_html
 
 
 def render(jobs):
     workflow = Workflow(tuple(jobs))
     return make_html(workflow, sweep(workflow), "Report test")
-
-
-def seven_regimes():
-    for index in range(7):
-        fixed = f"fixed-{index}"
-        yield Job(fixed, 21 - index * (index + 1) // 2)
-        yield Job(f"target-{index}", 10 * index, (fixed,), True)
 
 
 def test_report_preserves_sub_millisecond_values_without_javascript():
@@ -31,7 +26,8 @@ def test_report_marks_approximation_and_keeps_exact_milliseconds():
 
 
 def test_report_numbers_seven_regimes_and_combines_half_switch_preset():
-    workflow = Workflow(tuple(seven_regimes()))
+    fixture = Path(__file__).resolve().parents[1] / "examples" / "seven-regimes-workflow.json"
+    workflow = parse_workflow(read_json(fixture))
     segments = sweep(workflow)
     assert len(segments) == 7
     assert Fraction(1, 2) in {segment.lo for segment in segments}

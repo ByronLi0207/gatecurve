@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [demoPath, halfSwitchPath] = process.argv.slice(2);
+const [demoPath, halfSwitchPath, sevenRegimesPath] = process.argv.slice(2);
 if (!demoPath) {
-  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO_REPORT [HALF_SWITCH_REPORT]");
+  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO_REPORT [HALF_SWITCH_REPORT [SEVEN_REGIMES_REPORT]]");
 }
 // The optional precision fixture has two consecutive 1 ms targeted jobs
 // in parallel with one 1 ms fixed job.
@@ -65,10 +65,37 @@ try {
       ["0.001", "0.00125", "0.0015", "0.00175", "0.002"]);
     await half.close();
   }
+  if (sevenRegimesPath) {
+    const seven = await openReport(sevenRegimesPath, { width: 1280, height: 960 });
+    const table = seven.getByRole("table");
+    const regimeName = (regime) => new RegExp(`^Regime ${regime}\\b`);
+    const regimeButton = (regime) => table.getByRole("button", { name: regimeName(regime) });
+    assert.equal(await table.getByRole("button", { name: /^Regime \d+\b/ }).count(), 7);
+    for (let regime = 1; regime <= 7; regime += 1) {
+      assert.equal(await regimeButton(regime).isVisible(), true);
+    }
+    const colorOf = (regime) => regimeButton(regime).locator(".dot")
+      .evaluate((dot) => getComputedStyle(dot).backgroundColor);
+    assert.equal(await colorOf(1), await colorOf(7), "Fixture must exercise palette reuse");
+
+    for (const [regime, branch] of [[1, 6], [7, 0]]) {
+      const button = regimeButton(regime);
+      await button.click();
+      assert.match(await seven.locator("#path-count").textContent(), new RegExp(`^Regime ${regime} ·`));
+      const ids = await seven.locator("#path li > span")
+        .evaluateAll((labels) => labels.map((label) => label.firstChild.textContent));
+      assert.deepEqual(ids, [`fixed-${branch}`, `target-${branch}`]);
+      const current = table.locator('tr[aria-current="true"]');
+      assert.equal(await current.count(), 1);
+      assert.equal(await current.getByRole("button", { name: regimeName(regime) }).count(), 1);
+    }
+    await seven.close();
+  }
   assert.deepEqual(errors, [], "The standalone reports must load without browser errors");
   assert.equal(requests.every((url) => url.startsWith("file:") || url.startsWith("data:")), true);
   console.log("Offline report browser smoke passed (keyboard, exact switch, interval, mobile)" +
-    (halfSwitchPath ? "; fractional milliseconds and tick labels passed." : "."));
+    (halfSwitchPath ? "; fractional milliseconds and tick labels passed" : "") +
+    (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") + ".");
 } finally {
   await browser.close();
 }

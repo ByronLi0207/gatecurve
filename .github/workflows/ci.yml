@@ -68,6 +68,12 @@ jobs:
             cmp "$source_demo/$artifact" "demo/$artifact"
           done
           printf '%s\n' 'Source and installed-wheel demo artifacts are byte-identical.'
+      - name: Build the downloadable offline reports
+        if: matrix.python-version == '3.13'
+        run: |
+          python -m scripts.build_release_asset
+          test -s build/release/gatecurve-offline-reports.zip
+          sha256sum build/release/gatecurve-offline-reports.zip
       - uses: actions/setup-node@v6
         if: matrix.python-version == '3.13'
         with:
@@ -78,7 +84,9 @@ jobs:
         shell: bash
         run: |
           python -m gatecurve analyze examples/half-switch-workflow.json --output-dir build/half-switch
+          python -m gatecurve analyze examples/seven-regimes-workflow.json --output-dir build/seven-regimes
           npm install --prefix build/browser --no-package-lock --no-audit --no-fund playwright@1.65.1
           build/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
           PLAYWRIGHT_MODULE="$PWD/build/browser/node_modules/playwright/index.mjs" \
-            node scripts/browser_smoke.mjs build/demo/report.html build/half-switch/report.html
+            node scripts/browser_smoke.mjs build/demo/report.html build/half-switch/report.html \
+              build/seven-regimes/report.html

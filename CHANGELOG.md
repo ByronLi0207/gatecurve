@@ -8,7 +8,8 @@
 - Number critical-path regimes, preserve fractional milliseconds, and consolidate coincident presets.
 - Publish complete CLI snapshots through an atomic current pointer. Keep existing output paths, serialize writers, and restore prior files after a failed replacement.
 - Test wheel-installed commands outside the checkout, exercise the offline report in Chromium, and scan reachable Git history for credential patterns.
-- Exercise fractional-millisecond output and a half-speed path switch in the Linux browser job.
+- Exercise fractional-millisecond output, a half-speed path switch, and repeated palette colors across seven regimes in the Linux browser job.
+- Build a reproducible offline ZIP with both reports, their workflows, and verified certificates.
 - Record reproducible near-capacity and many-regime measurements and assert the exact workload structure in tests.
 
 ## 0.1.0 - 2026-12-01

@@ -1,0 +1,18 @@
+{
+  "jobs": [
+    {"id": "fixed-0", "duration_ms": 21},
+    {"id": "target-0", "duration_ms": 0, "needs": ["fixed-0"], "target": true},
+    {"id": "fixed-1", "duration_ms": 20},
+    {"id": "target-1", "duration_ms": 10, "needs": ["fixed-1"], "target": true},
+    {"id": "fixed-2", "duration_ms": 18},
+    {"id": "target-2", "duration_ms": 20, "needs": ["fixed-2"], "target": true},
+    {"id": "fixed-3", "duration_ms": 15},
+    {"id": "target-3", "duration_ms": 30, "needs": ["fixed-3"], "target": true},
+    {"id": "fixed-4", "duration_ms": 11},
+    {"id": "target-4", "duration_ms": 40, "needs": ["fixed-4"], "target": true},
+    {"id": "fixed-5", "duration_ms": 6},
+    {"id": "target-5", "duration_ms": 50, "needs": ["fixed-5"], "target": true},
+    {"id": "fixed-6", "duration_ms": 0},
+    {"id": "target-6", "duration_ms": 60, "needs": ["fixed-6"], "target": true}
+  ]
+}
