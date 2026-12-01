@@ -1,4 +1,5 @@
 from fractions import Fraction
+import json
 from pathlib import Path
 import re
 
@@ -55,3 +56,31 @@ def test_report_marks_an_unknown_archive_attempt():
     report = render((Job("test", 1000),), provenance)
     assert 'GitHub Actions run <b>123456</b> · Attempt unknown' in report
     assert 'Observed job span <b>≈ 1 s (2,001/2 ms)</b>' in report
+
+
+def test_long_witness_data_share_a_prefix_without_static_row_duplication():
+    prefix = tuple(f"prefix-{index}" for index in range(40))
+    jobs = [
+        Job(job_id, 1, (prefix[index - 1],) if index else ())
+        for index, job_id in enumerate(prefix)
+    ]
+    jobs.extend((Job("fixed", 5, (prefix[-1],)), Job("target", 10, (prefix[-1],), True)))
+    report = render(jobs)
+    payload = json.loads(re.search(r'<script id="gatecurve-data" type="application/json">(.*?)</script>', report)[1])
+    assert payload["path_prefix"] == list(prefix)
+    assert [segment["path"] for segment in payload["segments"]] == [["target"], ["fixed"]]
+    assert '<ol class="path" id="path" hidden>' in report
+    assert '41 jobs from prefix-0 to target' in report
+    assert '<li><span>prefix-1' not in report
+
+
+def test_report_escapes_optional_display_labels_and_keeps_stable_ids():
+    label = "Tests <script>unsafe</script> on ARM"
+    provenance = {"run_id": 123456, "run_attempt": 2, "observed_span_ms": 1000, "job_labels": {"arm-job": label}}
+    report = render((Job("arm-job", 1000),), provenance)
+    assert "Sidecar-supplied" in report
+    assert label not in report
+    assert "Tests &lt;script&gt;unsafe&lt;/script&gt; on ARM" in report
+    assert 'ID: arm-job' in report
+    payload = json.loads(re.search(r'<script id="gatecurve-data" type="application/json">(.*?)</script>', report)[1])
+    assert payload["jobs"]["arm-job"]["label"] == label

@@ -9,6 +9,7 @@ from string import Template
 from .core import Segment, Workflow
 
 COLORS = ("#42dcc8", "#ffb16c", "#b9a0fb", "#7daeff", "#eb93bc", "#d2d880")
+INLINE_PATH_LIMIT = 32
 
 
 def format_seconds(milliseconds) -> str:
@@ -29,6 +30,30 @@ def _format_duration(milliseconds) -> str:
     return f"≈ {format_seconds(milliseconds)} ({exact})"
 
 
+def _shared_prefix(paths):
+    shared = []
+    for job_ids in zip(*paths):
+        if any(job_id != job_ids[0] for job_id in job_ids):
+            break
+        shared.append(job_ids[0])
+    return shared
+
+
+def _path_summary(path) -> str:
+    return f"{len(path):,} jobs from {path[0]} to {path[-1]}"
+
+
+def _table_witness(path, labels) -> str:
+    if len(path) > INLINE_PATH_LIMIT:
+        return html.escape(_path_summary(path))
+    names = []
+    for job_id in path:
+        label = labels.get(job_id)
+        escaped_id = html.escape(job_id)
+        names.append(f'{html.escape(label)} <span class="job-key">({escaped_id})</span>' if label else escaped_id)
+    return " &rarr; ".join(names)
+
+
 def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, provenance=None) -> str:
     assets = files("gatecurve").joinpath("assets")
     chart_segments = list(reversed(segments))
@@ -38,6 +63,12 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     current = active.fixed_ms + selected * active.targeted_ms
     jobs = {job.id: job for job in workflow.jobs}
+    job_labels = {
+        job_id: label for job_id, label in (provenance or {}).get("job_labels", {}).items()
+        if label != job_id
+    }
+    path_prefix = _shared_prefix([segment.path for segment in chart_segments])
+    long_active = len(active.path) > INLINE_PATH_LIMIT
 
     table_rows = []
     data_segments = []
@@ -50,12 +81,12 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
                 hi=str(segment.hi),
                 fixed=str(segment.fixed_ms),
                 targeted=str(segment.targeted_ms),
-                path=segment.path,
+                path=segment.path[len(path_prefix):],
                 color=color,
                 regime=regime,
             )
         )
-        job_path = " &rarr; ".join(html.escape(job) for job in segment.path)
+        job_path = _table_witness(segment.path, job_labels)
         current_row = ' aria-current="true"' if segment is active else ""
         table_rows.append(
             f'<tr{current_row}><td><button class="inspect" data-segment="{index}" '
@@ -68,22 +99,29 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         )
 
     initial_jobs = []
-    for job_id in active.path:
-        job = jobs[job_id]
-        duration = job.duration_ms * selected if job.target else job.duration_ms
-        tag = '<small>Targeted</small>' if job.target else ""
-        initial_jobs.append(
-            f"<li><span>{html.escape(job.id)} {tag}</span>"
-            f"<strong>{_format_duration(duration)}</strong></li>"
-        )
+    if not long_active:
+        for job_id in active.path:
+            job = jobs[job_id]
+            duration = job.duration_ms * selected if job.target else job.duration_ms
+            label = job_labels.get(job_id)
+            name = html.escape(label or job_id)
+            key = f'<small class="job-key">ID: {html.escape(job_id)}</small>' if label else ""
+            tag = '<small>Targeted</small>' if job.target else ""
+            initial_jobs.append(f"<li><span>{name}{key}{tag}</span><strong>{_format_duration(duration)}</strong></li>")
+
+    job_data = {}
+    for job in sorted(workflow.jobs, key=lambda job: job.id):
+        entry = {"duration": str(job.duration_ms), "target": job.target}
+        if job.id in job_labels:
+            entry["label"] = job_labels[job.id]
+        job_data[job.id] = entry
 
     payload = json.dumps(
         {
             "segments": data_segments,
-            "jobs": {
-                job.id: {"duration": str(job.duration_ms), "target": job.target}
-                for job in sorted(workflow.jobs, key=lambda job: job.id)
-            },
+            "jobs": job_data,
+            "path_prefix": path_prefix,
+            "inline_path_limit": INLINE_PATH_LIMIT,
             "baseline": str(baseline),
             "floor": str(segments[0].fixed_ms),
         },
@@ -110,7 +148,10 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         attempt_label = f"Attempt <b>{attempt:d}</b>" if attempt is not None else "Attempt unknown"
         archive_source = f'<p class="archive-source">GitHub Actions run <b>{run:d}</b> · {attempt_label}</p>'
         observed = _format_duration(provenance["observed_span_ms"])
-        observed_span = f'<span class="observed-span">Observed job span <b>{observed}</b></span>'
+        observed_span = (
+            f'<span class="observed-span">Observed job span <b>{observed}</b>'
+            '<span class="sidecar-label">Sidecar-supplied timing</span></span>'
+        )
 
     boundary = ""
     if active_index < switch_count and active.lo == selected:
@@ -131,6 +172,9 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         savings=_format_duration(baseline - current),
         floor=format_seconds(segments[0].fixed_ms),
         path="\n".join(initial_jobs),
+        path_hidden=" hidden" if long_active else "",
+        path_summary=html.escape(_path_summary(active.path)) if long_active else "",
+        summary_hidden="" if long_active else " hidden",
         active_regime=active_index + 1,
         active_jobs=f"{len(active.path):,} job" + ("s" if len(active.path) != 1 else ""),
         boundary=boundary,

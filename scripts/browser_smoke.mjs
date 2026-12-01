@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [demoPath, halfSwitchPath, sevenRegimesPath, nearCapPath] = process.argv.slice(2);
+const [demoPath, halfSwitchPath, sevenRegimesPath, nearCapPath, largeMultiPath] = process.argv.slice(2);
 if (!demoPath) {
-  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO [HALF_SWITCH [SEVEN_REGIMES [NEAR_CAP_REPORT]]]");
+  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO [HALF_SWITCH [SEVEN_REGIMES [NEAR_CAP [LARGE_MULTI]]]]");
 }
 // The optional precision fixture has two consecutive 1 ms targeted jobs
 // in parallel with one 1 ms fixed job.
@@ -101,6 +101,8 @@ try {
   if (nearCapPath) {
     const nearCap = await openReport(nearCapPath, { width: 1280, height: 960 });
     const rows = nearCap.locator("#path > li");
+    assert.equal(await rows.count(), 0);
+    await nearCap.getByRole("button", { name: "Show full path" }).click();
     assert.equal(await rows.count(), 10_000);
     const firstRow = await rows.first().elementHandle();
     const lastRow = await rows.last().elementHandle();
@@ -117,12 +119,46 @@ try {
     assert.ok(announcement.length < 300, "The aria-live path summary must stay short");
     await nearCap.close();
   }
+  if (largeMultiPath) {
+    const large = await openReport(largeMultiPath, { width: 1280, height: 960 });
+    const table = large.getByRole("table");
+    const rows = large.locator("#path > li");
+    const toggle = large.getByRole("button", { name: "Show full path" });
+    assert.equal(await table.getByRole("button", { name: /^Regime \d+\b/ }).count(), 24);
+    assert.equal(await rows.count(), 0);
+    await table.getByRole("button", { name: /^Regime 1\b/ }).click();
+    assert.match(await large.locator("#path-summary").textContent(), /9,002 jobs from chain-0 to target-23/);
+    await toggle.click();
+    assert.equal(await rows.count(), 9002);
+    assert.match(await rows.first().textContent(), /chain-0/);
+    assert.match(await rows.last().textContent(), /target-23/);
+    await table.getByRole("button", { name: /^Regime 24\b/ }).click();
+    assert.equal(await rows.count(), 0);
+    assert.match(await large.locator("#path-summary").textContent(), /9,002 jobs from chain-0 to target-0/);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await toggle.click();
+    assert.equal(await rows.count(), 9002);
+    assert.match(await rows.last().textContent(), /target-0/);
+    assert.match(await table.locator('tr[aria-current="true"]').textContent(), /Regime 24/);
+    await large.evaluate(() => {
+      window.selectionMutations = [];
+      new MutationObserver((changes) => {
+        window.selectionMutations.push(...changes.map((change) => change.attributeName));
+      }).observe(document.body, { subtree: true, attributeFilter: ["aria-current", "aria-pressed"] });
+    });
+    await large.locator("#factor").press("ArrowLeft");
+    assert.deepEqual(await large.evaluate(() => window.selectionMutations), []);
+    await large.getByRole("button", { name: "Hide full path" }).click();
+    assert.equal(await rows.count(), 0);
+    await large.close();
+  }
   assert.deepEqual(errors, [], "The standalone reports must load without browser errors");
   assert.equal(requests.every((url) => url.startsWith("file:") || url.startsWith("data:")), true);
   console.log("Offline report browser smoke passed (keyboard, exact switch, interval, mobile)" +
     (halfSwitchPath ? "; fractional milliseconds and tick labels passed" : "") +
     (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") +
-    (nearCapPath ? "; 10,000 witness rows reused with a short announcement" : "") + ".");
+    (nearCapPath ? "; 10,000 witness rows reused with a short announcement" : "") +
+    (largeMultiPath ? "; 24 regimes with 9,002-job witnesses expanded on demand" : "") + ".");
 } finally {
   await browser.close();
 }

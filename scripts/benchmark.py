@@ -30,6 +30,10 @@ def long_witnesses(chain_size=256, regimes=96):
     return Workflow(tuple(jobs))
 
 
+def large_workflow():
+    return long_witnesses(chain_size=9000, regimes=24)
+
+
 def measure(label, build):
     tracemalloc.start()
     try:
@@ -62,20 +66,25 @@ def measure(label, build):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--near-cap-report", type=Path, help="write the browser stress fixture")
+    reports = parser.add_mutually_exclusive_group()
+    reports.add_argument("--near-cap-report", type=Path, help="write the near-cap browser fixture")
+    reports.add_argument("--large-multi-report", type=Path, help="write the large multi-regime browser fixture")
     arguments = parser.parse_args()
-    if arguments.near_cap_report is not None:
-        workflow = near_edge_cap()
+    output = arguments.near_cap_report or arguments.large_multi_report
+    if output is not None:
+        if arguments.near_cap_report:
+            title, workflow = "Near edge cap", near_edge_cap()
+        else:
+            title, workflow = "Large graph, many regimes", large_workflow()
         segments = sweep(workflow)
         verify(workflow, segments)
-        output = arguments.near_cap_report
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(make_html(workflow, segments, "Near edge cap"), encoding="utf-8")
+        output.write_text(make_html(workflow, segments, title), encoding="utf-8")
         return
 
     measure("Near edge cap", near_edge_cap)
     measure("Long witnesses, many regimes", long_witnesses)
-    measure("Large graph, many regimes", lambda: long_witnesses(chain_size=9000, regimes=24))
+    measure("Large graph, many regimes", large_workflow)
 
 
 if __name__ == "__main__":

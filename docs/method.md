@@ -72,12 +72,14 @@ and exact intervals. The third combines a near-capacity graph with many long wit
 
 | Workload | Jobs | Dependencies | Regimes | Longest witness | Construct | Sweep | Verify | Render | Python peak | HTML bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.234 s | 0.193 s | 0.041 s | 0.092 s | 25.58 MiB | 1,275,684 |
-| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.140 s | 0.068 s | 0.016 s | 4.24 MiB | 801,797 |
-| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.059 s | 0.650 s | 0.355 s | 0.149 s | 41.87 MiB | 7,605,715 |
+| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.395 s | 0.213 s | 0.048 s | 0.052 s | 23.72 MiB | 500,259 |
+| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.161 s | 0.075 s | 0.006 s | 0.99 MiB | 101,779 |
+| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.063 s | 0.910 s | 0.403 s | 0.047 s | 11.96 MiB | 560,483 |
 
 One local run on Apple arm64 with CPython 3.9.6 supplied these measurements. All timings include
 allocation tracing. The peak covers traced Python allocations from construction through rendering.
-Browser memory depends separately on the HTML and the active witness. Slider movements reuse the
-existing rows while the witness stays the same. Regime count varies independently of the graph
-validation caps.
+A common path prefix and the distinct suffixes are stored together once in the HTML. Short
+paths can be read as text. Longer paths start as summaries and expand on demand in the active
+witness panel. Slider movements reuse existing rows while the witness stays the same. The
+browser job exercises interaction with both the near-cap and 24-regime reports. Regime count
+varies independently of the graph validation caps.

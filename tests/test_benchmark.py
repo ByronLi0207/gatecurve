@@ -19,6 +19,8 @@ def test_near_edge_cap_benchmark_has_the_expected_workload():
 
 def test_long_witness_benchmark_covers_each_expected_fraction():
     workflow = long_witnesses()
+    assert len(workflow.jobs) == 448
+    assert sum(len(job.needs) for job in workflow.jobs) == 447
     segments = sweep(workflow)
     expected_intervals = [
         (Fraction(index, 96), Fraction(index + 1, 96)) for index in range(96)

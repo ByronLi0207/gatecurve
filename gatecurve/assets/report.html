@@ -61,7 +61,9 @@
           <div><h2 id="path-title">Critical path</h2><p>Job times at the selected speedup.</p></div>
           <span id="path-count" class="unit">Regime $active_regime · $active_jobs</span>
         </div>
-        <ol class="path" id="path">
+        <p id="path-summary" class="path-summary"$summary_hidden>$path_summary</p>
+        <button id="toggle-path" class="preset path-toggle" type="button" aria-controls="path" aria-expanded="false" hidden>Show full path</button>
+        <ol class="path" id="path"$path_hidden>
           $path
         </ol>
         <p id="boundary" class="boundary"$boundary_hidden>$boundary</p>
