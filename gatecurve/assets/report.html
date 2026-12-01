@@ -28,7 +28,7 @@
     </section>
 
     <section class="metrics" aria-label="Pipeline duration metrics">
-      <div class="metric"><h2>Baseline</h2><strong>$baseline</strong><span>Original job durations</span></div>
+      <div class="metric"><h2>Modeled baseline</h2><strong>$baseline</strong><span>Original job durations</span></div>
       <div class="metric featured"><h2>Modeled duration</h2><strong id="current">$current</strong><span id="savings">$savings saved against baseline</span></div>
       <div class="metric"><h2>Zero-time limit</h2><strong>$floor</strong><span>Targeted jobs take zero time</span></div>
     </section>
@@ -36,8 +36,8 @@
     <div class="workspace">
       <section class="panel curve-panel" aria-labelledby="curve-title">
         <div class="panel-header">
-          <div><h2 id="curve-title">Critical path curve</h2><p>Each color marks a different longest path.</p></div>
-          <span class="unit">Pipeline duration (s)</span>
+          <div><h2 id="curve-title">Critical path curve</h2><p>Numbers identify regimes in the exact interval table.</p></div>
+          <span id="duration-axis" class="unit">Pipeline duration (s)</span>
         </div>
         <div class="chart"><canvas id="curve" aria-hidden="true"></canvas></div>
         <div class="chart-axis">Targeted duration remaining</div>
@@ -50,7 +50,7 @@
             aria-describedby="fraction">
           <div id="presets" class="presets" aria-label="Exact retained fractions" hidden>
             <button class="preset" data-point="1" aria-pressed="false">Baseline</button>
-            <button class="preset" data-point="1/2" aria-pressed="true">2×</button>
+            <button class="preset" data-point="1/2" aria-pressed="true">$half_label</button>
             $switches_html
             <button class="preset" data-point="0" aria-pressed="false">Zero time</button>
           </div>
@@ -61,12 +61,12 @@
       <section class="panel path-panel" aria-labelledby="path-title">
         <div class="panel-header">
           <div><h2 id="path-title">Critical path</h2><p>Job times at the selected speedup.</p></div>
-          <span id="path-count" class="unit" hidden></span>
+          <span id="path-count" class="unit">Regime $active_regime · $active_jobs</span>
         </div>
         <ol class="path" id="path">
           $path
         </ol>
-        <p id="boundary" class="boundary" hidden></p>
+        <p id="boundary" class="boundary"$boundary_hidden>$boundary</p>
         <output id="live" class="sr-only" aria-live="polite"></output>
       </section>
     </div>
@@ -78,7 +78,7 @@
       </div>
       <div class="table-wrap" role="region" aria-label="Exact intervals table" tabindex="0">
         <table>
-          <thead><tr><th scope="col">Retained fraction</th><th scope="col">Fixed (ms)</th>
+          <thead><tr><th scope="col">Regime / retained fraction</th><th scope="col">Fixed (ms)</th>
             <th scope="col">Targeted (ms)</th><th scope="col">Witness path</th></tr></thead>
           <tbody>$table</tbody>
         </table>

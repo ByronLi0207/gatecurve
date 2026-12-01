@@ -7,8 +7,8 @@ const presets = document.getElementById("presets");
 const pathList = document.getElementById("path");
 const boundary = document.getElementById("boundary");
 const pathCount = document.getElementById("path-count");
+const durationAxis = document.getElementById("duration-axis");
 const numberFormat = new Intl.NumberFormat("en-US");
-const durationFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
 const fractionFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const baseline = BigInt(data.baseline);
 const floor = BigInt(data.floor);
@@ -41,15 +41,24 @@ function fractionText([a, b]) {
   return b === 1n ? String(a) : a + "/" + b;
 }
 
-function seconds(numerator, denominator) {
-  let milliseconds = numerator / denominator;
-  const remainder = (numerator % denominator) * 2n;
-  if (remainder > denominator || (remainder === denominator && milliseconds % 2n === 1n)) {
+function decimalLabel(amount, places) {
+  const divisor = 10n ** BigInt(places);
+  const whole = numberFormat.format(amount / divisor);
+  const decimal = String(amount % divisor).padStart(places, "0").replace(/0+$/, "");
+  return whole + (decimal ? "." + decimal : "");
+}
+
+function durationText(numerator, denominator) {
+  const [n, d] = fraction(numerator, denominator);
+  if (d === 1n) return decimalLabel(n, 3) + " s";
+  const exact = numberFormat.format(n) + "/" + numberFormat.format(d) + " ms";
+  if (n < d) return exact;
+  let milliseconds = n / d;
+  const remainder = (n % d) * 2n;
+  if (remainder > d || (remainder === d && milliseconds % 2n === 1n)) {
     milliseconds += 1n;
   }
-  const whole = numberFormat.format(milliseconds / 1000n);
-  const decimal = String(milliseconds % 1000n).padStart(3, "0").replace(/0+$/, "");
-  return whole + (decimal ? "." + decimal : "") + " s";
+  return "≈ " + decimalLabel(milliseconds, 3) + " s (" + exact + ")";
 }
 
 const segments = data.segments.map((segment) => ({
@@ -80,17 +89,21 @@ function drawCurve() {
 
   const axisFont = getComputedStyle(document.documentElement).getPropertyValue("--mono");
   ctx.font = (width < 400 ? "10px " : "12px ") + axisFont;
-  const low = Number(floor) / 1000;
-  const high = Number(baseline) / 1000;
-  const delta = high - low;
+  // Subtract exact integers before projection so a large baseline cannot erase
+  // the plotted variation of a small intervention.
+  const span = baseline - floor;
+  const delta = Number(span);
+  const relative = span > 0n && floor >= 1000000000n && span * 10000n < floor;
+  durationAxis.textContent = relative ? "Seconds above zero-time limit" : "Pipeline duration (s)";
   const domain = Math.max(1, delta);
-  const chartLow = Math.max(0, low - domain * 0.12);
-  const chartHigh = high + domain * 0.12;
-  let labelWidth = 0;
-  for (let index = 0; index <= 4; index++) {
-    const value = low + (high - low) * index / 4;
-    labelWidth = Math.max(labelWidth, ctx.measureText(durationFormat.format(value)).width);
-  }
+  const chartLow = Math.max(-Number(floor), -domain * 0.12);
+  const chartHigh = delta + domain * 0.12;
+  const tickOffsets = span === 0n ? [0n] : [0n, span, span * 2n, span * 3n, span * 4n];
+  const yTicks = tickOffsets.map((quarters) => {
+    const ticksFromZero = relative ? quarters : floor * 4n + quarters;
+    return { offset: Number(quarters) / 4, label: decimalLabel(ticksFromZero * 25n, 5) };
+  });
+  const labelWidth = Math.max(...yTicks.map(({ label }) => ctx.measureText(label).width));
   const left = Math.ceil(labelWidth + 18);
   const right = width - 17;
   const top = 14;
@@ -98,14 +111,13 @@ function drawCurve() {
   const x = (value) => left + (right - left) * (1 - value);
   const y = (value) => bottom - (bottom - top) * (value - chartLow) / (chartHigh - chartLow);
   const at = (segment, point) => {
-    const time = Number(durationNumerator(segment, point)) / Number(point[1]) / 1000;
-    return [x(approximate(point)), y(time)];
+    const offset = durationNumerator(segment, point) - floor * point[1];
+    return [x(approximate(point)), y(approximate([offset, point[1]]))];
   };
 
   ctx.textBaseline = "middle";
-  const yTicks = delta === 0 ? [low] : [low, low + delta / 4, low + delta / 2, high - delta / 4, high];
-  for (const value of yTicks) {
-    const py = y(value);
+  for (const { offset, label } of yTicks) {
+    const py = y(offset);
     ctx.strokeStyle = "#354154";
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -114,7 +126,7 @@ function drawCurve() {
     ctx.stroke();
     ctx.textAlign = "right";
     ctx.fillStyle = "#b3bed1";
-    ctx.fillText(durationFormat.format(value), left - 8, py);
+    ctx.fillText(label, left - 8, py);
   }
 
   for (const value of [1, 0.75, 0.5, 0.25, 0]) {
@@ -165,6 +177,21 @@ function drawCurve() {
     ctx.stroke();
   }
 
+  for (const segment of segments) {
+    const [ax, ay] = at(segment, segment.hi);
+    const [bx, by] = at(segment, segment.lo);
+    const label = String(segment.regime);
+    const badgeWidth = Math.ceil(ctx.measureText(label).width + 10);
+    if (bx - ax < badgeWidth + 8) continue;
+    const cx = (ax + bx) / 2;
+    const cy = Math.max(8, (ay + by) / 2 - 15);
+    ctx.fillStyle = "#10141c";
+    ctx.fillRect(cx - badgeWidth / 2, cy - 7, badgeWidth, 14);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f7f9fb";
+    ctx.fillText(label, cx, cy);
+  }
+
   const active = segments.find((segment) => compare(segment.lo, selected) <= 0
     && compare(selected, segment.hi) <= 0);
   const [px, py] = at(active, selected);
@@ -197,8 +224,8 @@ function update(point) {
     && compare(point, segment.hi) <= 0);
   const active = segments[activeIndex];
   const numerator = durationNumerator(active, point);
-  const modeled = seconds(numerator, b);
-  const savings = seconds(baseline * b - numerator, b);
+  const modeled = durationText(numerator, b);
+  const savings = durationText(baseline * b - numerator, b);
   document.getElementById("current").textContent = modeled;
   document.getElementById("savings").textContent = savings + " saved against baseline";
 
@@ -226,20 +253,20 @@ function update(point) {
       label.append(badge);
     }
     const time = document.createElement("strong");
-    time.textContent = seconds(BigInt(job.duration) * (job.target ? a : b), b);
+    time.textContent = durationText(BigInt(job.duration) * (job.target ? a : b), b);
     li.append(label, time);
     return li;
   });
   pathList.style.setProperty("--path-color", active.color);
   pathList.replaceChildren(...nodes);
-  pathCount.textContent = nodes.length + (nodes.length === 1 ? " job" : " jobs");
-  pathCount.hidden = false;
+  pathCount.textContent = "Regime " + active.regime + " · " + nodes.length
+    + (nodes.length === 1 ? " job" : " jobs");
 
   const isSwitch = activeIndex + 1 < segments.length && compare(active.lo, point) === 0;
   boundary.hidden = !isSwitch;
   if (isSwitch) {
     boundary.textContent = "Path switch at " + fractionText(point)
-      + ". The adjacent witness in the table ties at this point.";
+      + ". Regimes " + active.regime + " and " + segments[activeIndex + 1].regime + " tie at this point.";
   }
   for (const button of presetButtons) {
     const pressed = compare(parseFraction(button.dataset.point), point) === 0;

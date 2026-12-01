@@ -19,11 +19,22 @@ def format_seconds(milliseconds) -> str:
     return f"{seconds:,}.{remainder:03d}".rstrip("0") + " s"
 
 
+def _format_duration(milliseconds) -> str:
+    milliseconds = Fraction(milliseconds)
+    if milliseconds.denominator == 1:
+        return format_seconds(milliseconds)
+    exact = f"{milliseconds.numerator:,}/{milliseconds.denominator:,} ms"
+    if milliseconds < 1:
+        return exact
+    return f"≈ {format_seconds(milliseconds)} ({exact})"
+
+
 def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> str:
     assets = files("gatecurve").joinpath("assets")
     chart_segments = list(reversed(segments))
     selected = Fraction(1, 2)
-    active = next(segment for segment in chart_segments if segment.lo <= selected <= segment.hi)
+    active_index = next(index for index, segment in enumerate(chart_segments) if segment.lo <= selected <= segment.hi)
+    active = chart_segments[active_index]
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     current = active.fixed_ms + selected * active.targeted_ms
     jobs = {job.id: job for job in workflow.jobs}
@@ -31,6 +42,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> 
     table_rows = []
     data_segments = []
     for index, segment in enumerate(chart_segments):
+        regime = index + 1
         color = COLORS[index % len(COLORS)]
         data_segments.append(
             dict(
@@ -40,13 +52,15 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> 
                 targeted=str(segment.targeted_ms),
                 path=segment.path,
                 color=color,
+                regime=regime,
             )
         )
         job_path = " &rarr; ".join(html.escape(job) for job in segment.path)
         current_row = ' aria-current="true"' if segment is active else ""
         table_rows.append(
             f'<tr{current_row}><td><button class="inspect" data-segment="{index}" '
-            f'style="--path-color:{color}"><span class="dot"></span>'
+            f'style="--path-color:{color}"><span class="dot" aria-hidden="true"></span>'
+            f'<span class="regime">Regime {regime}</span>'
             f'<span>{segment.hi} to {segment.lo}</span>'
             f'<span class="sr-only"> retained duration, inspect interval</span></button></td>'
             f"<td>{segment.fixed_ms:,}</td><td>{segment.targeted_ms:,}</td>"
@@ -60,7 +74,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> 
         tag = '<small>Targeted</small>' if job.target else ""
         initial_jobs.append(
             f"<li><span>{html.escape(job.id)} {tag}</span>"
-            f"<strong>{format_seconds(duration)}</strong></li>"
+            f"<strong>{_format_duration(duration)}</strong></li>"
         )
 
     payload = json.dumps(
@@ -78,11 +92,19 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> 
     ).replace("<", "\\u003c")
     switch_count = len(segments) - 1
     switch_buttons = []
+    half_label = "2×"
     for segment in chart_segments[:-1]:
         point = str(segment.lo)
+        if segment.lo == selected:
+            half_label = f"2× · switch {point}"
+            continue
         switch_buttons.append(
             f'<button class="preset" data-point="{point}" aria-pressed="false">{point}</button>'
         )
+
+    boundary = ""
+    if active_index < switch_count and active.lo == selected:
+        boundary = f"Path switch at {selected}. Regimes {active_index + 1} and {active_index + 2} tie at this point."
 
     return Template(assets.joinpath("report.html").read_text(encoding="utf-8")).substitute(
         title=html.escape(title),
@@ -93,10 +115,15 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> 
         targets=sum(job.target for job in jobs.values()),
         switches=switch_count,
         baseline=format_seconds(baseline),
-        current=format_seconds(current),
-        savings=format_seconds(baseline - current),
+        current=_format_duration(current),
+        savings=_format_duration(baseline - current),
         floor=format_seconds(segments[0].fixed_ms),
         path="\n".join(initial_jobs),
+        active_regime=active_index + 1,
+        active_jobs=f"{len(active.path)} job" + ("s" if len(active.path) != 1 else ""),
+        boundary=boundary,
+        boundary_hidden="" if boundary else " hidden",
+        half_label=half_label,
         switches_html="".join(switch_buttons),
         table="\n".join(table_rows),
     )
