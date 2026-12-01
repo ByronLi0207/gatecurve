@@ -31,14 +31,14 @@ def test_demo_is_reproducible_and_verifiable(tmp_path):
     assert {path.name for path in second.iterdir() if not path.name.startswith(".")} == filenames
     assert all((first / name).read_bytes() == (second / name).read_bytes() for name in filenames)
 
-    certificate = json.loads((second / "certificate.json").read_text())
+    certificate = json.loads((second / "certificate.json").read_text(encoding="utf-8"))
     assert [row["lo"] for row in certificate["segments"]] == ["0", "1/5", "2/5", "7/10"]
     assert [row["targeted_ms"] for row in certificate["segments"]] == [0, 60000, 160000, 300000]
     verification = run("verify", second / "workflow.json", second / "certificate.json")
     assert verification.returncode == 0, verification.stderr
     assert "Verified 4 segments" in verification.stdout
 
-    report = (second / "report.html").read_text()
+    report = (second / "report.html").read_text(encoding="utf-8")
     assert "228 s" in report
     assert "checkout" in report and "unit-tests" in report
     assert 'id="factor"' in report
@@ -48,7 +48,7 @@ def test_demo_is_reproducible_and_verifiable(tmp_path):
 def test_verify_rejects_forged_certificate(tmp_path):
     assert run("demo", "--output-dir", tmp_path).returncode == 0
     path = tmp_path / "certificate.json"
-    certificate = json.loads(path.read_text())
+    certificate = json.loads(path.read_text(encoding="utf-8"))
     certificate["segments"][0]["fixed_ms"] += 1
     path.write_text(json.dumps(certificate))
     result = run("verify", tmp_path / "workflow.json", path)
@@ -59,7 +59,7 @@ def test_verify_rejects_forged_certificate(tmp_path):
 def test_certificate_binds_input_even_when_the_curve_is_unchanged(tmp_path):
     assert run("demo", "--output-dir", tmp_path).returncode == 0
     path = tmp_path / "workflow.json"
-    workflow = json.loads(path.read_text())
+    workflow = json.loads(path.read_text(encoding="utf-8"))
     workflow["jobs"].append({"id": "unused", "duration_ms": 0})
     path.write_text(json.dumps(workflow))
     result = run("verify", path, tmp_path / "certificate.json")
@@ -70,7 +70,7 @@ def test_certificate_binds_input_even_when_the_curve_is_unchanged(tmp_path):
 def test_certificate_digest_survives_reordering(tmp_path):
     assert run("demo", "--output-dir", tmp_path).returncode == 0
     path = tmp_path / "workflow.json"
-    workflow = json.loads(path.read_text())
+    workflow = json.loads(path.read_text(encoding="utf-8"))
     workflow["jobs"].reverse()
     for job in workflow["jobs"]:
         job["needs"].reverse()
@@ -87,7 +87,7 @@ def test_invalid_workflow_leaves_existing_report_untouched(tmp_path, raw):
     report.write_text("previous")
     result = run("analyze", path, "--output-dir", tmp_path)
     assert result.returncode == 2
-    assert report.read_text() == "previous"
+    assert report.read_text(encoding="utf-8") == "previous"
 
 
 @pytest.mark.parametrize("name", ["certificate.json", "current.json"])
@@ -97,7 +97,7 @@ def test_output_conflict_does_not_overwrite_input(tmp_path, name):
     path.write_text(input_text)
     result = run("analyze", path, "--output-dir", tmp_path)
     assert result.returncode == 2 and "overwrite an input" in result.stderr
-    assert path.read_text() == input_text
+    assert path.read_text(encoding="utf-8") == input_text
 
 
 def test_report_title_is_escaped(tmp_path):
@@ -106,7 +106,7 @@ def test_report_title_is_escaped(tmp_path):
     title = '<script>alert("x")</script>'
     result = run("analyze", workflow, "--output-dir", tmp_path, "--title", title)
     assert result.returncode == 0, result.stderr
-    report = (tmp_path / "report.html").read_text()
+    report = (tmp_path / "report.html").read_text(encoding="utf-8")
     assert title not in report and "&lt;script&gt;alert" in report
 
 
@@ -155,7 +155,7 @@ def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch)
 
 
 def _current_snapshot(output):
-    pointer = json.loads((output / "current.json").read_text())
+    pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
     assert pointer["schema_version"] == 2
     assert pointer["kind"] in {"analysis", "actions-import"}
     generation = Path(pointer["generation"])
@@ -196,7 +196,7 @@ def test_snapshot_reader_pins_a_matching_pair_during_publication(tmp_path, monke
 
     new = _current_snapshot(output)
     assert new != old
-    assert "new-gate" in (new / "report.html").read_text()
+    assert "new-gate" in (new / "report.html").read_text(encoding="utf-8")
     assert (new / "report.html").read_bytes() == (output / "report.html").read_bytes()
     assert (new / "certificate.json").read_bytes() == (output / "certificate.json").read_bytes()
     for generation in (new, old):
@@ -236,7 +236,7 @@ def test_publish_preserves_an_unrelated_current_json(tmp_path):
     current.write_text('{"project":"other tool"}')
     result = run("demo", "--output-dir", tmp_path)
     assert result.returncode == 2
-    assert current.read_text() == '{"project":"other tool"}'
+    assert current.read_text(encoding="utf-8") == '{"project":"other tool"}'
     assert not (tmp_path / "report.html").exists()
 
 
@@ -292,8 +292,8 @@ def test_draft_actions_plan_through_cli(tmp_path):
     output = tmp_path / "draft.json"
     drafted = run("draft-actions-plan", capture, "--output", output)
     assert drafted.returncode == 0, drafted.stderr
-    result = json.loads(output.read_text())
-    archived = json.loads(capture.read_text())
+    result = json.loads(output.read_text(encoding="utf-8"))
+    archived = json.loads(capture.read_text(encoding="utf-8"))
     names = {job["name"]: job["id"] for page in archived["pages"] for job in page["jobs"]}
     assert len(result["jobs"]) == len(names) == 28
     assert all(
@@ -320,7 +320,7 @@ def test_optional_actions_sidecar_binds_observed_report_to_workflow(tmp_path):
         "--provenance-output", provenance,
     )
     assert imported.returncode == 0, imported.stderr
-    metadata = json.loads(provenance.read_text())
+    metadata = json.loads(provenance.read_text(encoding="utf-8"))
     assert metadata["schema_version"] == 1
     assert metadata["run_id"] == 46072515738
     assert metadata["run_attempt"] == 1
@@ -330,14 +330,14 @@ def test_optional_actions_sidecar_binds_observed_report_to_workflow(tmp_path):
     args = ["analyze", workflow, "--provenance", provenance, "--output-dir", output]
     rendered = run(*args)
     assert rendered.returncode == 0, rendered.stderr
-    report = (output / "report.html").read_text()
+    report = (output / "report.html").read_text(encoding="utf-8")
     assert all(value in report for value in ("295 s", "291 s", "46072515738"))
 
     metadata["workflow_sha256"] = "0" * 64
     provenance.write_text(json.dumps(metadata))
     rejected = run(*args)
     assert rejected.returncode == 2 and "provenance workflow digest" in rejected.stderr
-    assert (output / "report.html").read_text() == report
+    assert (output / "report.html").read_text(encoding="utf-8") == report
 
 
 def test_concurrent_writers_publish_a_verifiable_snapshot(tmp_path):
@@ -429,7 +429,7 @@ raise SystemExit(cli.main(["analyze", str(plan), "--output-dir", str(output)]))
 
     assert run("verify", "--output-dir", output).returncode == 0
     latest = _current_snapshot(output)
-    assert "second" in (latest / "report.html").read_text()
+    assert "second" in (latest / "report.html").read_text(encoding="utf-8")
     assert run("verify", previous / "workflow.json", previous / "certificate.json").returncode == 0
 
 
@@ -545,7 +545,7 @@ def test_actions_report_rejects_observed_span_below_the_model(tmp_path):
         "--output", workflow, "--provenance-output", sidecar,
     )
     assert result.returncode == 0, result.stderr
-    metadata = json.loads(sidecar.read_text())
+    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
     metadata["observed_span_ms"] = 0
     sidecar.write_text(json.dumps(metadata))
     output = tmp_path / "report"
@@ -564,11 +564,11 @@ def test_concurrent_imports_leave_matching_snapshot_pairs(tmp_path):
     output = tmp_path / "import"
     assert run("import-actions", source / "plan.json", capture, "--output-dir", output).returncode == 0
     original = _current_snapshot(output)
-    plan = json.loads((source / "plan.json").read_text())
+    plan = json.loads((source / "plan.json").read_text(encoding="utf-8"))
 
     def check_pair(directory):
-        workflow = parse_workflow(json.loads((directory / "workflow.json").read_text()))
-        sidecar = json.loads((directory / "provenance.json").read_text())
+        workflow = parse_workflow(json.loads((directory / "workflow.json").read_text(encoding="utf-8")))
+        sidecar = json.loads((directory / "provenance.json").read_text(encoding="utf-8"))
         assert parse_actions_provenance(workflow, sidecar)["observed_span_ms"] == 295000
 
     writers = []
