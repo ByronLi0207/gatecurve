@@ -23,6 +23,7 @@ Modeled baseline 350 s  |  Zero-time limit 200 s
 4 path segments  |  3 interior switches
 Report       build/demo/report.html
 Certificate  build/demo/certificate.json
+Current      build/demo/current.json
 ```
 
 Verify the bundled demo certificate and run the tests from the checkout.
@@ -66,7 +67,7 @@ gatecurve analyze workflow.json --output-dir build/report --title "Release pipel
 gatecurve verify workflow.json build/report/certificate.json
 ```
 
-Omitted `needs` and `target` default to `[]` and `false`. The positive-width regimes cover exactly `[0, 1]` in retained duration. Here `1` keeps the original timing, `1/2` doubles speed, and `0` models the zero-time limit. Each region reports a witness job path, its unscaled and targeted durations, and exact rational interval bounds. At a switch the adjacent witnesses tie.
+Omitted `needs` and `target` default to `[]` and `false`. The positive-width regimes cover exactly `[0, 1]` in retained duration. Here `1` keeps the original timing, `1/2` doubles speed, and `0` models the zero-time limit. Each region reports a witness job path, its unscaled and targeted durations, and exact rational interval bounds. At a switch the adjacent witnesses tie. A shared output directory also has a `current.json` pointer. Read it once to use the report, workflow, and certificate from one snapshot while another run writes to the directory. [Read a published snapshot](docs/method.md#read-a-published-snapshot)
 
 ### Replay Black's CI run
 
@@ -109,7 +110,6 @@ The tests reproduce the published **32-unit** CPM example from Carnegie Mellon's
 - Durations are deterministic and remain fixed except for the common multiplier on targeted jobs. The model starts each job as soon as its prerequisites finish and assumes unlimited runners. Treat modeled savings as conditional on these assumptions.
 - Dependencies and matrix expansions must be declared in the input. Gatecurve does not parse workflow YAML or model queueing, concurrency limits, approvals, retries, or cache variability.
 - Validation accepts 1–10,000 jobs and up to 200,000 edges. Runtime and report size grow with the number of distinct regimes and witness lengths. The plot projects exact coordinates onto screen pixels. The table preserves exact interval bounds and coefficients.
-- The CLI stages report outputs, serializes writers sharing an output directory, and restores prior files if a replacement fails. Use a distinct output directory for each run when reading a matching report and certificate during publication.
 - Each interval gets one witness. Multiple paths can tie on an interval or at an isolated point.
 
 ## Citation

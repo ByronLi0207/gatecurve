@@ -38,7 +38,27 @@ Job IDs are case-sensitive and match `[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}`. Duratio
 The Actions importer expects each archived job to include positive integer `id` and `run_id`, exact display `name`, `status`, `conclusion`, and `started_at` and `completed_at` with timezones. Archive timestamp differences must be whole milliseconds. The imported graph uses the dependency plan you supply. Expand matrix jobs to their distinct display names and declare the actual job-to-job dependencies.
 
 
+## Read a published snapshot
+
+Every successful `demo` or `analyze` publishes a snapshot containing `workflow.json`, `certificate.json`,
+and `report.html`. The output directory's `current.json` contains a schema version and a relative
+`generation` path. A writer installs the full snapshot before atomically replacing this pointer.
+Readers load it once and use that same directory for all three files. A previously selected snapshot
+stays available after another run publishes. Identical artifacts reuse the same generation.
+
+```sh
+out=build/demo
+snapshot=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["generation"])' "$out/current.json")
+python -m gatecurve verify "$out/$snapshot/workflow.json" "$out/$snapshot/certificate.json"
+```
+
+The top-level output files remain available for interactive use. Writers sharing an output directory
+are serialized, and a failed replacement restores the preceding top-level files. Use the snapshot
+path when scheduling reads alongside writes. Keep earlier snapshots for as long as readers need them.
+
 ## Reproducible scale checks
+
+Run from the repository root.
 
 ```sh
 python -m scripts.benchmark
@@ -52,4 +72,4 @@ The script uses generated inputs and prints sweep time, verification time, and s
 | Near edge cap | 10,000 | 199,790 | 1 | 10,000 jobs | 0.063 s | 0.043 s | 1,274,062 |
 | Long witnesses, many regimes | 448 | 447 | 96 | 258 jobs | 0.061 s | 0.039 s | 800,176 |
 
-One local run on Apple arm64 with CPython 3.9.6 supplied the timings. Regime count varies independently of the graph validation caps.
+One local run on Apple arm64 with CPython 3.9.6 supplied the timings. The tests check the near-cap graph size and the 96 exact intervals at multiples of `1/96`, and verify both certificates. Regime count varies independently of the graph validation caps.

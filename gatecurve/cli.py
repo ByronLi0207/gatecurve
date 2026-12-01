@@ -2,11 +2,9 @@
 
 import argparse
 import os
-import shutil
 import sys
-from contextlib import contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile, mkdtemp
+from tempfile import NamedTemporaryFile
 
 from . import __version__
 from .actions import import_actions
@@ -20,15 +18,8 @@ from .formats import (
     verify_certificate,
     workflow_data,
 )
+from .publication import check_destinations, publish
 from .report import format_seconds, make_html
-
-
-def _check_destinations(destinations, inputs):
-    protected = {path.resolve() for path in inputs}
-    if any(path.resolve() in protected for path in destinations):
-        raise ValueError("output would overwrite an input file")
-    if any(path.is_symlink() or (path.exists() and not path.is_file()) for path in destinations):
-        raise ValueError("output must be a regular file or a new path")
 
 
 def _write(path: Path, content: str) -> None:
@@ -45,77 +36,15 @@ def _write(path: Path, content: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-@contextmanager
-def _output_lock(output: Path):
-    path = output / ".gatecurve.lock"
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise ValueError("output lock must be a regular file")
-    with path.open("a+b") as lock:
-        if os.name == "nt":
-            import msvcrt
-
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        yield  # Closing the file releases the lock on both platforms.
-
-
-def _publish(output: Path, artifacts: dict[str, str], inputs) -> None:
-    """Stage all writes, then publish under a writer lock with rollback."""
-    destinations = [output / name for name in artifacts]
-    _check_destinations(destinations, inputs)
-    output.mkdir(parents=True, exist_ok=True)
-
-    with _output_lock(output):
-        _check_destinations(destinations, inputs)
-        stage = Path(mkdtemp(dir=output, prefix=".gatecurve-"))
-        keep_stage = False
-        try:
-            backup = stage / "previous"
-            backup.mkdir()
-            for destination in destinations:
-                name = destination.name
-                with (stage / name).open("w", encoding="utf-8", newline="\n") as stream:
-                    stream.write(artifacts[name])
-                if destination.exists():
-                    shutil.copy2(destination, backup / name)
-
-            try:
-                for destination in destinations:
-                    os.replace(stage / destination.name, destination)
-            except BaseException:
-                for destination in reversed(destinations):
-                    if (stage / destination.name).exists():
-                        continue
-                    previous = backup / destination.name
-                    try:
-                        if previous.exists():
-                            os.replace(previous, destination)
-                        else:
-                            destination.unlink()
-                    except OSError:
-                        keep_stage = True
-                if keep_stage:
-                    raise OSError(f"publication rollback was incomplete; backups are in {backup}")
-                raise
-        finally:
-            if not keep_stage:
-                shutil.rmtree(stage, ignore_errors=True)
-
-
 def _generate(workflow, output: Path, title: str, input_paths=(), include_workflow=False):
     segments = sweep(workflow)
     verify(workflow, segments)
     artifacts = {
         "certificate.json": json_text(certificate_data(workflow, segments)),
         "report.html": make_html(workflow, segments, title),
+        "workflow.json": json_text(workflow_data(workflow)),
     }
-    if include_workflow:
-        artifacts["workflow.json"] = json_text(workflow_data(workflow))
-    _publish(output, artifacts, input_paths)
+    current = publish(output, artifacts, input_paths, include_workflow=include_workflow)
 
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     floor = segments[0].fixed_ms
@@ -125,6 +54,7 @@ def _generate(workflow, output: Path, title: str, input_paths=(), include_workfl
     print(f"{len(segments)} path {segment_label}  |  {len(segments) - 1} interior {switch_label}")
     print(f"Report       {output / 'report.html'}")
     print(f"Certificate  {output / 'certificate.json'}")
+    print(f"Current      {current}")
 
 
 def _parser():
@@ -160,7 +90,7 @@ def main(argv=None) -> int:
         if arguments.command == "demo":
             _generate(demo_workflow(), arguments.output_dir, "Release pipeline", include_workflow=True)
         elif arguments.command == "import-actions":
-            _check_destinations([arguments.output], [arguments.plan, arguments.jobs])
+            check_destinations([arguments.output], [arguments.plan, arguments.jobs])
             workflow = import_actions(read_json(arguments.plan), read_json(arguments.jobs))
             _write(arguments.output, json_text(workflow_data(workflow)))
             print(f"Imported {len(workflow.jobs)} jobs to {arguments.output}")

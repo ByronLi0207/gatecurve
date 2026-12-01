@@ -27,7 +27,7 @@ def test_demo_is_reproducible_and_verifiable(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "350 s" in result.stdout and "200 s" in result.stdout
     assert run("demo", "--output-dir", second).returncode == 0
-    filenames = {"workflow.json", "certificate.json", "report.html"}
+    filenames = {"workflow.json", "certificate.json", "report.html", "current.json"}
     assert {path.name for path in second.iterdir() if not path.name.startswith(".")} == filenames
     assert all((first / name).read_bytes() == (second / name).read_bytes() for name in filenames)
 
@@ -90,8 +90,9 @@ def test_invalid_workflow_leaves_existing_report_untouched(tmp_path, raw):
     assert report.read_text() == "previous"
 
 
-def test_output_conflict_does_not_overwrite_input(tmp_path):
-    path = tmp_path / "certificate.json"
+@pytest.mark.parametrize("name", ["certificate.json", "current.json"])
+def test_output_conflict_does_not_overwrite_input(tmp_path, name):
+    path = tmp_path / name
     input_text = '{"jobs":[{"id":"test","duration_ms":5}]}'
     path.write_text(input_text)
     result = run("analyze", path, "--output-dir", tmp_path)
@@ -151,3 +152,112 @@ def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch)
     assert cli.main(["analyze", str(workflow), "--output-dir", str(tmp_path)]) == 2
     assert failed_once
     assert {name: (tmp_path / name).read_bytes() for name in filenames} == previous
+
+
+def _current_snapshot(output):
+    pointer = json.loads((output / "current.json").read_text())
+    assert pointer["schema_version"] == 1
+    generation = Path(pointer["generation"])
+    assert generation.parent == Path(".gatecurve-generations")
+    return output / generation
+
+
+def test_snapshot_reader_pins_a_matching_pair_during_publication(tmp_path, monkeypatch):
+    from gatecurve import cli
+
+    output = tmp_path / "output"
+    output.mkdir()
+    (output / "report.html").write_text("older flat report")
+    assert cli.main(["demo", "--output-dir", str(output)]) == 0
+    old = _current_snapshot(output)
+    old_files = {path.name: path.read_bytes() for path in old.iterdir()}
+    assert sorted(old_files) == ["certificate.json", "report.html", "workflow.json"]
+
+    plan = tmp_path / "updated.json"
+    plan.write_text('{"jobs":[{"id":"new-gate","duration_ms":7000}]}')
+    analysis = ["analyze", str(plan), "--output-dir", str(output)]
+    replace = cli.os.replace
+    observed_between_replacements = False
+
+    def read_while_replacing(source, destination):
+        nonlocal observed_between_replacements
+        if Path(destination) == output / "report.html":
+            observed_between_replacements = True
+            assert (output / "certificate.json").read_bytes() != old_files["certificate.json"]
+            assert _current_snapshot(output) == old
+            assert {path.name: path.read_bytes() for path in old.iterdir()} == old_files
+        return replace(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli.os, "replace", read_while_replacing)
+        assert cli.main(analysis) == 0
+    assert observed_between_replacements
+
+    new = _current_snapshot(output)
+    assert new != old
+    assert "new-gate" in (new / "report.html").read_text()
+    assert (new / "report.html").read_bytes() == (output / "report.html").read_bytes()
+    assert (new / "certificate.json").read_bytes() == (output / "certificate.json").read_bytes()
+    for generation in (new, old):
+        result = run("verify", generation / "workflow.json", generation / "certificate.json")
+        assert result.returncode == 0, result.stderr
+
+    assert cli.main(analysis) == 0
+    assert _current_snapshot(output) == new
+    assert len(list(new.parent.iterdir())) == 2
+
+
+def test_failed_pointer_replacement_preserves_last_publication(tmp_path, monkeypatch):
+    from gatecurve import cli
+
+    output = tmp_path / "output"
+    assert cli.main(["demo", "--output-dir", str(output)]) == 0
+    names = ("current.json", "certificate.json", "report.html", "workflow.json")
+    previous = {name: (output / name).read_bytes() for name in names}
+    plan = tmp_path / "updated.json"
+    plan.write_text('{"jobs":[{"id":"new-gate","duration_ms":7000}]}')
+
+    replace = cli.os.replace
+
+    def fail_pointer(source, destination):
+        if Path(destination) == output / "current.json":
+            assert (output / "report.html").read_bytes() != previous["report.html"]
+            raise OSError("simulated failure publishing the current pointer")
+        return replace(source, destination)
+
+    monkeypatch.setattr(cli.os, "replace", fail_pointer)
+    assert cli.main(["analyze", str(plan), "--output-dir", str(output)]) == 2
+    assert {name: (output / name).read_bytes() for name in names} == previous
+
+
+def test_publish_preserves_an_unrelated_current_json(tmp_path):
+    current = tmp_path / "current.json"
+    current.write_text('{"project":"other tool"}')
+    result = run("demo", "--output-dir", tmp_path)
+    assert result.returncode == 2
+    assert current.read_text() == '{"project":"other tool"}'
+    assert not (tmp_path / "report.html").exists()
+
+
+def test_interrupt_after_pointer_swap_keeps_the_committed_snapshot(tmp_path, monkeypatch):
+    from gatecurve import cli
+
+    output = tmp_path / "output"
+    assert cli.main(["demo", "--output-dir", str(output)]) == 0
+    old = _current_snapshot(output)
+    plan = tmp_path / "updated.json"
+    plan.write_text('{"jobs":[{"id":"new-gate","duration_ms":7000}]}')
+    replace = cli.os.replace
+
+    def interrupt_after_swap(source, destination):
+        replace(source, destination)
+        if Path(destination) == output / "current.json":
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli.os, "replace", interrupt_after_swap)
+    with pytest.raises(KeyboardInterrupt):
+        cli.main(["analyze", str(plan), "--output-dir", str(output)])
+    new = _current_snapshot(output)
+    assert new != old
+    for name in ("certificate.json", "report.html"):
+        assert (output / name).read_bytes() == (new / name).read_bytes()
