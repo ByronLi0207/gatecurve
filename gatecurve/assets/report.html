@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:,">
+  <title>$title · Gatecurve</title>
+  <style>$styles</style>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span> Gatecurve</div>
+      <span class="mast-note">CI speedup analysis</span>
+    </header>
+
+    <section class="intro" aria-labelledby="report-title">
+      <div>
+        <h1 id="report-title">$title</h1>
+        <p>Speed up selected jobs and see which dependency path sets the finish time.</p>
+      </div>
+      <dl class="inventory">
+        <div><dt>Jobs</dt><dd>$jobs</dd></div>
+        <div><dt>Targeted</dt><dd>$targets</dd></div>
+        <div><dt>Switches</dt><dd>$switches</dd></div>
+      </dl>
+    </section>
+
+    <section class="metrics" aria-label="Pipeline duration metrics">
+      <div class="metric"><h2>Baseline</h2><strong>$baseline</strong><span>Original job durations</span></div>
+      <div class="metric featured"><h2>Modeled duration</h2><strong id="current">$current</strong><span id="savings">$savings saved against baseline</span></div>
+      <div class="metric"><h2>Zero-time limit</h2><strong>$floor</strong><span>Targeted jobs take zero time</span></div>
+    </section>
+
+    <div class="workspace">
+      <section class="panel curve-panel" aria-labelledby="curve-title">
+        <div class="panel-header">
+          <div><h2 id="curve-title">Critical path curve</h2><p>Each color marks a different longest path.</p></div>
+          <span class="unit">Pipeline duration (s)</span>
+        </div>
+        <div class="chart"><canvas id="curve" aria-hidden="true"></canvas></div>
+        <div class="chart-axis">Targeted duration remaining</div>
+        <div class="controls">
+          <div class="control-label">
+            <label for="factor">Targeted job durations</label>
+            <output id="fraction" for="factor">50% remaining · 2× speedup</output>
+          </div>
+          <input id="factor" type="range" min="0" max="1000" value="500" dir="rtl" disabled
+            aria-describedby="fraction">
+          <div id="presets" class="presets" aria-label="Exact retained fractions" hidden>
+            <button class="preset" data-point="1" aria-pressed="false">Baseline</button>
+            <button class="preset" data-point="1/2" aria-pressed="true">2×</button>
+            $switches_html
+            <button class="preset" data-point="0" aria-pressed="false">Zero time</button>
+          </div>
+          <noscript><p>The interval table below contains the exact results.</p></noscript>
+        </div>
+      </section>
+
+      <section class="panel path-panel" aria-labelledby="path-title">
+        <div class="panel-header">
+          <div><h2 id="path-title">Critical path</h2><p>Job times at the selected speedup.</p></div>
+          <span id="path-count" class="unit" hidden></span>
+        </div>
+        <ol class="path" id="path">
+          $path
+        </ol>
+        <p id="boundary" class="boundary" hidden></p>
+        <output id="live" class="sr-only" aria-live="polite"></output>
+      </section>
+    </div>
+
+    <section class="panel intervals" aria-labelledby="interval-title">
+      <div class="panel-header">
+        <div><h2 id="interval-title">Exact intervals</h2>
+          <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p></div>
+      </div>
+      <div class="table-wrap" role="region" aria-label="Exact intervals table" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Retained fraction</th><th scope="col">Fixed (ms)</th>
+            <th scope="col">Targeted (ms)</th><th scope="col">Witness path</th></tr></thead>
+          <tbody>$table</tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>Gatecurve assumes stable durations and unlimited runners. Estimates cover the declared job dependencies.</footer>
+  </main>
+  <script id="gatecurve-data" type="application/json">$payload</script>
+  <script>$script</script>
+</body>
+</html>
