@@ -40,21 +40,23 @@ The Actions importer expects each archived job to include positive integer `id` 
 
 ## Read a published snapshot
 
-Every successful `demo` or `analyze` publishes a snapshot containing `workflow.json`, `certificate.json`,
-and `report.html`. The output directory's `current.json` contains a schema version and a relative
-`generation` path. A writer installs the full snapshot before atomically replacing this pointer.
-Readers load it once and use that same directory for all three files. A previously selected snapshot
-stays available after another run publishes. Identical artifacts reuse the same generation.
+Every successful `demo` or `analyze` prints the report, workflow, and certificate paths from its own
+snapshot. For the latest publication, `verify --output-dir` reads `current.json` once and verifies the
+workflow and certificate from its relative `generation` path.
 
 ```sh
-out=build/demo
-snapshot=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["generation"])' "$out/current.json")
-python -m gatecurve verify "$out/$snapshot/workflow.json" "$out/$snapshot/certificate.json"
+python -m gatecurve verify --output-dir build/demo
 ```
 
-The top-level output files remain available for interactive use. Writers sharing an output directory
-are serialized, and a failed replacement restores the preceding top-level files. Use the snapshot
-path when scheduling reads alongside writes. Keep earlier snapshots for as long as readers need them.
+A writer installs the full snapshot before atomically replacing the pointer. A previously selected
+snapshot stays available after another run publishes. Identical artifacts reuse the same generation.
+
+Both commands refresh the top-level report and certificate. Only `demo` refreshes the top-level
+`workflow.json`. After reusing an output directory with `analyze`, choose the printed snapshot paths
+or use `--output-dir` to verify. Writers sharing an output directory are serialized. If replacing
+top-level files fails, the writer attempts to restore each previous file and reports the backup
+location if restoration also fails. Snapshot readers continue using the preceding generation until
+the pointer changes.
 
 ## Reproducible scale checks
 
@@ -64,12 +66,18 @@ Run from the repository root.
 python -m scripts.benchmark
 ```
 
-The script uses generated inputs and prints sweep time, verification time, and standalone HTML size for two workloads. The first approaches the node and edge validation caps. The second shares a long prefix across many regimes so the report still contains a separate witness for each interval. Times exclude graph construction and HTML rendering and vary by machine.
+The script measures graph construction and validation, the sweep, certificate verification, and
+HTML rendering separately. Tests check the first two workloads' stated graph sizes, witness sizes,
+and exact intervals. The third combines a near-capacity graph with many long witnesses.
 
+| Workload | Jobs | Dependencies | Regimes | Longest witness | Construct | Sweep | Verify | Render | Python peak | HTML bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.234 s | 0.193 s | 0.041 s | 0.092 s | 25.58 MiB | 1,275,684 |
+| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.140 s | 0.068 s | 0.016 s | 4.24 MiB | 801,797 |
+| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.059 s | 0.650 s | 0.355 s | 0.149 s | 41.87 MiB | 7,605,715 |
 
-| Workload | Jobs | Dependencies | Regimes | Longest witness | Sweep | Verify | HTML bytes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Near edge cap | 10,000 | 199,790 | 1 | 10,000 jobs | 0.063 s | 0.043 s | 1,274,062 |
-| Long witnesses, many regimes | 448 | 447 | 96 | 258 jobs | 0.061 s | 0.039 s | 800,176 |
-
-One local run on Apple arm64 with CPython 3.9.6 supplied the timings. The tests check the near-cap graph size and the 96 exact intervals at multiples of `1/96`, and verify both certificates. Regime count varies independently of the graph validation caps.
+One local run on Apple arm64 with CPython 3.9.6 supplied these measurements. All timings include
+allocation tracing. The peak covers traced Python allocations from construction through rendering.
+Browser memory depends separately on the HTML and the active witness. Slider movements reuse the
+existing rows while the witness stays the same. Regime count varies independently of the graph
+validation caps.

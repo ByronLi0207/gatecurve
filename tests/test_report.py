@@ -7,9 +7,9 @@ from gatecurve.formats import parse_workflow, read_json
 from gatecurve.report import make_html
 
 
-def render(jobs):
+def render(jobs, provenance=None):
     workflow = Workflow(tuple(jobs))
-    return make_html(workflow, sweep(workflow), "Report test")
+    return make_html(workflow, sweep(workflow), "Report test", provenance=provenance)
 
 
 def test_report_preserves_sub_millisecond_values_without_javascript():
@@ -18,6 +18,7 @@ def test_report_preserves_sub_millisecond_values_without_javascript():
     assert 'id="savings">1/2 ms saved against baseline' in report
     assert '<strong>1/2 ms</strong></li>' in report
     assert '>Modeled baseline</h2>' in report
+    assert "Observed job span" not in report
 
 
 def test_report_marks_approximation_and_keeps_exact_milliseconds():
@@ -32,8 +33,25 @@ def test_report_numbers_seven_regimes_and_combines_half_switch_preset():
     assert len(segments) == 7
     assert Fraction(1, 2) in {segment.lo for segment in segments}
     report = make_html(workflow, segments, "Report test")
-    assert re.findall(r'data-point="([^"\n]+)"', report).count("1/2") == 1
+    assert re.findall(r'data-point="([^"\n]+)"', report) == [
+        "1", "3/5", "1/2", "2/5", "3/10", "1/5", "1/10", "0",
+    ]
     assert "2× · switch 1/2" in report
     labels = re.findall(r'<span class="regime">Regime (\d+)</span>', report)
     assert labels == list(map(str, range(1, 8)))
     assert "Regimes 2 and 3 tie at this point." in report
+
+
+def test_report_displays_observed_span_and_archive_identity_when_provided():
+    provenance = {"run_id": 123456, "run_attempt": 2, "observed_span_ms": 295_000}
+    report = render((Job("test", 291_000, target=True),), provenance)
+    assert '>Modeled baseline</h2><strong>291 s</strong>' in report
+    assert 'Observed job span <b>295 s</b>' in report
+    assert 'GitHub Actions run <b>123456</b> · Attempt <b>2</b>' in report
+
+
+def test_report_marks_an_unknown_archive_attempt():
+    provenance = {"run_id": 123456, "run_attempt": None, "observed_span_ms": "2001/2"}
+    report = render((Job("test", 1000),), provenance)
+    assert 'GitHub Actions run <b>123456</b> · Attempt unknown' in report
+    assert 'Observed job span <b>≈ 1 s (2,001/2 ms)</b>' in report

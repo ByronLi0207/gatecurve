@@ -29,7 +29,7 @@ def _format_duration(milliseconds) -> str:
     return f"≈ {format_seconds(milliseconds)} ({exact})"
 
 
-def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> str:
+def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, provenance=None) -> str:
     assets = files("gatecurve").joinpath("assets")
     chart_segments = list(reversed(segments))
     selected = Fraction(1, 2)
@@ -91,16 +91,26 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> 
         separators=(",", ":"),
     ).replace("<", "\\u003c")
     switch_count = len(segments) - 1
-    switch_buttons = []
-    half_label = "2×"
-    for segment in chart_segments[:-1]:
-        point = str(segment.lo)
-        if segment.lo == selected:
-            half_label = f"2× · switch {point}"
-            continue
-        switch_buttons.append(
-            f'<button class="preset" data-point="{point}" aria-pressed="false">{point}</button>'
-        )
+    switch_points = {segment.lo for segment in chart_segments[:-1]}
+    labels = {
+        Fraction(1): "Baseline",
+        selected: f"2× · switch {selected}" if selected in switch_points else "2×",
+        Fraction(0): "Zero time",
+    }
+    preset_buttons = []
+    for point in sorted(switch_points.union(labels), reverse=True):
+        label = labels.get(point, str(point))
+        pressed = "true" if point == selected else "false"
+        preset_buttons.append(f'<button class="preset" data-point="{point}" aria-pressed="{pressed}">{label}</button>')
+
+    archive_source = observed_span = ""
+    if provenance is not None:
+        run = provenance["run_id"]
+        attempt = provenance["run_attempt"]
+        attempt_label = f"Attempt <b>{attempt:d}</b>" if attempt is not None else "Attempt unknown"
+        archive_source = f'<p class="archive-source">GitHub Actions run <b>{run:d}</b> · {attempt_label}</p>'
+        observed = _format_duration(provenance["observed_span_ms"])
+        observed_span = f'<span class="observed-span">Observed job span <b>{observed}</b></span>'
 
     boundary = ""
     if active_index < switch_count and active.lo == selected:
@@ -115,15 +125,16 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str) -> 
         targets=sum(job.target for job in jobs.values()),
         switches=switch_count,
         baseline=format_seconds(baseline),
+        archive_source=archive_source,
+        observed_span=observed_span,
         current=_format_duration(current),
         savings=_format_duration(baseline - current),
         floor=format_seconds(segments[0].fixed_ms),
         path="\n".join(initial_jobs),
         active_regime=active_index + 1,
-        active_jobs=f"{len(active.path)} job" + ("s" if len(active.path) != 1 else ""),
+        active_jobs=f"{len(active.path):,} job" + ("s" if len(active.path) != 1 else ""),
         boundary=boundary,
         boundary_hidden="" if boundary else " hidden",
-        half_label=half_label,
-        switches_html="".join(switch_buttons),
+        preset_buttons="".join(preset_buttons),
         table="\n".join(table_rows),
     )

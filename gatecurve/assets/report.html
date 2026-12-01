@@ -19,6 +19,7 @@
       <div>
         <h1 id="report-title">$title</h1>
         <p>Speed up selected jobs and see which dependency path sets the finish time.</p>
+        $archive_source
       </div>
       <dl class="inventory">
         <div><dt>Jobs</dt><dd>$jobs</dd></div>
@@ -28,7 +29,7 @@
     </section>
 
     <section class="metrics" aria-label="Pipeline duration metrics">
-      <div class="metric"><h2>Modeled baseline</h2><strong>$baseline</strong><span>Original job durations</span></div>
+      <div class="metric"><h2>Modeled baseline</h2><strong>$baseline</strong><span>Original job durations</span>$observed_span</div>
       <div class="metric featured"><h2>Modeled duration</h2><strong id="current">$current</strong><span id="savings">$savings saved against baseline</span></div>
       <div class="metric"><h2>Zero-time limit</h2><strong>$floor</strong><span>Targeted jobs take zero time</span></div>
     </section>
@@ -49,10 +50,7 @@
           <input id="factor" type="range" min="0" max="1000" value="500" dir="rtl" disabled
             aria-describedby="fraction">
           <div id="presets" class="presets" aria-label="Exact retained fractions" hidden>
-            <button class="preset" data-point="1" aria-pressed="false">Baseline</button>
-            <button class="preset" data-point="1/2" aria-pressed="true">$half_label</button>
-            $switches_html
-            <button class="preset" data-point="0" aria-pressed="false">Zero time</button>
+            $preset_buttons
           </div>
           <noscript><p>The interval table below contains the exact results.</p></noscript>
         </div>

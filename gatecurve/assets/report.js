@@ -9,7 +9,6 @@ const boundary = document.getElementById("boundary");
 const pathCount = document.getElementById("path-count");
 const durationAxis = document.getElementById("duration-axis");
 const numberFormat = new Intl.NumberFormat("en-US");
-const fractionFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const baseline = BigInt(data.baseline);
 const floor = BigInt(data.floor);
 
@@ -48,6 +47,13 @@ function decimalLabel(amount, places) {
   return whole + (decimal ? "." + decimal : "");
 }
 
+function ratioLabel(numerator, denominator) {
+  const scaled = numerator * 100n;
+  const rounded = (scaled * 2n + denominator) / (denominator * 2n);
+  const prefix = rounded * denominator === scaled ? "" : "≈ ";
+  return prefix + decimalLabel(rounded, 2);
+}
+
 function durationText(numerator, denominator) {
   const [n, d] = fraction(numerator, denominator);
   if (d === 1n) return decimalLabel(n, 3) + " s";
@@ -72,6 +78,8 @@ const segments = data.segments.map((segment) => ({
 const presetButtons = Array.from(presets.querySelectorAll("button"));
 const intervalButtons = Array.from(document.querySelectorAll("button[data-segment]"));
 let selected = [1n, 2n];
+let displayedRegime = null;
+let variableTimes = [];
 
 function durationNumerator(segment, [a, b]) {
   return segment.fixed * b + segment.targeted * a;
@@ -217,6 +225,53 @@ function drawCurve() {
   ctx.fill();
 }
 
+function addPathRow(fragment, id, targeted) {
+  const row = document.createElement("li");
+  const label = document.createElement("span");
+  label.textContent = id;
+  if (targeted) {
+    const badge = document.createElement("small");
+    badge.textContent = "Targeted";
+    label.append(badge);
+  }
+  const time = document.createElement("strong");
+  row.append(label, time);
+  fragment.append(row);
+  return time;
+}
+
+function updatePath(active, [a, b]) {
+  const count = active.path.length;
+  const jobCount = numberFormat.format(count) + (count === 1 ? " job" : " jobs");
+  if (displayedRegime !== active.regime) {
+    // The initial HTML already has the first selected path and its labels.
+    const fragment = displayedRegime === null ? null : document.createDocumentFragment();
+    variableTimes = [];
+    for (const [index, id] of active.path.entries()) {
+      const job = data.jobs[id];
+      const duration = BigInt(job.duration);
+      const time = fragment ? addPathRow(fragment, id, job.target) : pathList.children[index].lastElementChild;
+      if (job.target && duration !== 0n) variableTimes.push([time, duration]);
+      else if (fragment) time.textContent = durationText(duration, 1n);
+    }
+    if (fragment) pathList.replaceChildren(fragment);
+    pathList.style.setProperty("--path-color", active.color);
+    pathCount.textContent = "Regime " + active.regime + " · " + jobCount;
+    displayedRegime = active.regime;
+  }
+
+  const formattedTimes = new Map();
+  for (const [time, duration] of variableTimes) {
+    if (!formattedTimes.has(duration)) formattedTimes.set(duration, durationText(duration * a, b));
+    const text = formattedTimes.get(duration);
+    if (time.textContent !== text) time.textContent = text;
+  }
+
+  const first = active.path[0];
+  if (count === 1) return jobCount + ", " + first;
+  return jobCount + " from " + first + " to " + active.path[count - 1];
+}
+
 function update(point) {
   selected = point;
   const [a, b] = selected;
@@ -229,10 +284,10 @@ function update(point) {
   document.getElementById("current").textContent = modeled;
   document.getElementById("savings").textContent = savings + " saved against baseline";
 
-  const percent = fractionFormat.format(100 * approximate(point));
+  const percent = ratioLabel(100n * a, b);
   let setting = percent + "% remaining";
   if (a !== 0n) {
-    const speedup = fractionFormat.format(Number(b) / Number(a));
+    const speedup = ratioLabel(b, a);
     setting += " · " + speedup + "× speedup";
   }
   if (compare(point, [BigInt(Math.round(1000 * approximate(point))), 1000n]) !== 0) {
@@ -242,25 +297,7 @@ function update(point) {
   slider.value = Math.round(1000 * approximate(point));
   slider.setAttribute("aria-valuetext", setting);
 
-  const nodes = active.path.map((id) => {
-    const job = data.jobs[id];
-    const li = document.createElement("li");
-    const label = document.createElement("span");
-    label.textContent = id;
-    if (job.target) {
-      const badge = document.createElement("small");
-      badge.textContent = "Targeted";
-      label.append(badge);
-    }
-    const time = document.createElement("strong");
-    time.textContent = durationText(BigInt(job.duration) * (job.target ? a : b), b);
-    li.append(label, time);
-    return li;
-  });
-  pathList.style.setProperty("--path-color", active.color);
-  pathList.replaceChildren(...nodes);
-  pathCount.textContent = "Regime " + active.regime + " · " + nodes.length
-    + (nodes.length === 1 ? " job" : " jobs");
+  const pathSummary = updatePath(active, point);
 
   const isSwitch = activeIndex + 1 < segments.length && compare(active.lo, point) === 0;
   boundary.hidden = !isSwitch;
@@ -278,7 +315,7 @@ function update(point) {
     else row.removeAttribute("aria-current");
   }
   document.getElementById("live").textContent = setting + ". Modeled duration " + modeled
-    + ". Critical path " + active.path.join(", ") + ".";
+    + ". Critical path in regime " + active.regime + ", " + pathSummary + ".";
   drawCurve();
 }
 

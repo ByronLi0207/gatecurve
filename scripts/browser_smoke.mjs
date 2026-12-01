@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [demoPath, halfSwitchPath, sevenRegimesPath] = process.argv.slice(2);
+const [demoPath, halfSwitchPath, sevenRegimesPath, nearCapPath] = process.argv.slice(2);
 if (!demoPath) {
-  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO_REPORT [HALF_SWITCH_REPORT [SEVEN_REGIMES_REPORT]]");
+  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO [HALF_SWITCH [SEVEN_REGIMES [NEAR_CAP_REPORT]]]");
 }
 // The optional precision fixture has two consecutive 1 ms targeted jobs
 // in parallel with one 1 ms fixed job.
@@ -36,10 +36,17 @@ try {
   assert.equal(await demo.locator("#current").textContent(), "228 s");
   assert.match(await demo.locator("#savings").textContent(), /122 s saved/);
   const slider = demo.locator("#factor");
+  const exactPoints = await demo.locator("#presets button").evaluateAll((buttons) => buttons.map((button) => button.dataset.point));
+  assert.deepEqual(exactPoints, ["1", "7/10", "1/2", "2/5", "1/5", "0"]);
   await slider.focus();
   await slider.press("ArrowLeft");
   assert.notEqual(await slider.inputValue(), "500");
   assert.notEqual(await demo.locator("#current").textContent(), "228 s");
+  await slider.evaluate((element) => {
+    element.value = "333";
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.match(await demo.locator("#fraction").textContent(), /≈ 3× speedup/);
   await demo.locator('button[data-point="1/5"]').click();
   assert.equal(await demo.locator("#current").textContent(), "200 s");
   assert.match(await demo.locator("#boundary").textContent(), /Path switch at 1\/5\. Regimes 3 and 4 tie/);
@@ -91,11 +98,31 @@ try {
     }
     await seven.close();
   }
+  if (nearCapPath) {
+    const nearCap = await openReport(nearCapPath, { width: 1280, height: 960 });
+    const rows = nearCap.locator("#path > li");
+    assert.equal(await rows.count(), 10_000);
+    const firstRow = await rows.first().elementHandle();
+    const lastRow = await rows.last().elementHandle();
+    const fixedText = await rows.nth(1).locator("strong").evaluateHandle((time) => time.firstChild);
+    const oldTargetTime = await rows.first().locator("strong").textContent();
+    const nearCapSlider = nearCap.locator("#factor");
+    await nearCapSlider.press("ArrowLeft");
+    assert.equal(await rows.first().evaluate((row, oldRow) => row === oldRow, firstRow), true);
+    assert.equal(await rows.last().evaluate((row, oldRow) => row === oldRow, lastRow), true);
+    assert.equal(await rows.nth(1).locator("strong").evaluate((time, oldText) => time.firstChild === oldText, fixedText), true);
+    assert.notEqual(await rows.first().locator("strong").textContent(), oldTargetTime);
+    const announcement = await nearCap.locator("#live").textContent();
+    assert.match(announcement, /10,000 jobs from j0 to j9999/);
+    assert.ok(announcement.length < 300, "The aria-live path summary must stay short");
+    await nearCap.close();
+  }
   assert.deepEqual(errors, [], "The standalone reports must load without browser errors");
   assert.equal(requests.every((url) => url.startsWith("file:") || url.startsWith("data:")), true);
   console.log("Offline report browser smoke passed (keyboard, exact switch, interval, mobile)" +
     (halfSwitchPath ? "; fractional milliseconds and tick labels passed" : "") +
-    (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") + ".");
+    (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") +
+    (nearCapPath ? "; 10,000 witness rows reused with a short announcement" : "") + ".");
 } finally {
   await browser.close();
 }

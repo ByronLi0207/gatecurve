@@ -58,6 +58,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-height: 1.06; overflow-wrap: anywhere; }
 .intro p { color: var(--muted); font-size: clamp(.93rem, 1.35vw, 1.12rem); margin-top: 10px; }
+.intro .archive-source { font: .76rem var(--mono); overflow-wrap: anywhere; }
+.archive-source b, .observed-span b { color: #e4eaf6; }
 .inventory { display: flex; gap: 22px; align-items: end; flex: none; }
 .inventory > div { border-left: 1px solid var(--rule); padding-left: 16px; }
 .inventory dd { font: 600 1.48rem var(--mono); margin-top: 7px; }
@@ -76,6 +78,7 @@ h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-heigh
 .metric strong { font-size: clamp(1.5rem, 3.35vw, 2.65rem); font-weight: 690; line-height: 1.1; letter-spacing: -.055em; margin: 6px 0; overflow-wrap: anywhere; }
 .metric.featured strong { color: var(--accent); }
 .metric span, .panel-header p, .boundary, footer { color: var(--muted); font-size: .87rem; }
+.metric .observed-span { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; overflow-wrap: anywhere; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr); gap: 12px; }
 .panel { border: 1px solid var(--rule); background: var(--panel); border-radius: 13px; min-width: 0; }

@@ -1,6 +1,9 @@
 """Measure deterministic near-capacity and many-regime workflows."""
 
+import argparse
+from pathlib import Path
 from time import perf_counter
+import tracemalloc
 
 from gatecurve.core import Job, Workflow, sweep, verify
 from gatecurve.report import make_html
@@ -14,9 +17,7 @@ def near_edge_cap():
     return Workflow(tuple(jobs))
 
 
-def long_witnesses():
-    chain_size = 256
-    regimes = 96
+def long_witnesses(chain_size=256, regimes=96):
     jobs = [
         Job(f"chain-{index}", 3, (f"chain-{index - 1}",) if index else ())
         for index in range(chain_size)
@@ -29,13 +30,21 @@ def long_witnesses():
     return Workflow(tuple(jobs))
 
 
-def measure(label, workflow):
-    started = perf_counter()
-    certificate = sweep(workflow)
-    swept = perf_counter()
-    verify(workflow, certificate)
-    verified = perf_counter()
-    report_bytes = len(make_html(workflow, certificate, label).encode("utf-8"))
+def measure(label, build):
+    tracemalloc.start()
+    try:
+        started = perf_counter()
+        workflow = build()
+        constructed = perf_counter()
+        certificate = sweep(workflow)
+        swept = perf_counter()
+        verify(workflow, certificate)
+        verified = perf_counter()
+        report_bytes = len(make_html(workflow, certificate, label).encode("utf-8"))
+        rendered = perf_counter()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
     print(label)
     print(
         f"  Jobs {len(workflow.jobs):,}  "
@@ -44,11 +53,30 @@ def measure(label, workflow):
         f"Longest witness {max(len(item.path) for item in certificate):,} jobs"
     )
     print(
-        f"  Sweep {swept - started:.3f} s  "
-        f"Verify {verified - swept:.3f} s  HTML {report_bytes:,} bytes"
+        f"  Construct {constructed - started:.3f} s  "
+        f"Sweep {swept - constructed:.3f} s  Verify {verified - swept:.3f} s  "
+        f"Render {rendered - verified:.3f} s"
     )
+    print(f"  Traced Python peak {peak / (1024 ** 2):.2f} MiB  HTML {report_bytes:,} bytes")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--near-cap-report", type=Path, help="write the browser stress fixture")
+    arguments = parser.parse_args()
+    if arguments.near_cap_report is not None:
+        workflow = near_edge_cap()
+        segments = sweep(workflow)
+        verify(workflow, segments)
+        output = arguments.near_cap_report
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(make_html(workflow, segments, "Near edge cap"), encoding="utf-8")
+        return
+
+    measure("Near edge cap", near_edge_cap)
+    measure("Long witnesses, many regimes", long_witnesses)
+    measure("Large graph, many regimes", lambda: long_witnesses(chain_size=9000, regimes=24))
 
 
 if __name__ == "__main__":
-    measure("Near edge cap", near_edge_cap())
-    measure("Long witnesses, many regimes", long_witnesses())
+    main()
