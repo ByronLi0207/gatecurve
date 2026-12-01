@@ -1,0 +1,137 @@
+import pytest
+
+from gatecurve.actions import import_actions
+from gatecurve.core import Job, Workflow
+
+
+PLAN = {
+    "jobs": [
+        {"id": "lint", "name": "Lint", "target": True},
+        {"id": "tests", "name": "Run tests (linux)", "needs": ["lint"]},
+    ]
+}
+
+
+def row(name, job_id, started, completed, **fields):
+    return {
+        "id": job_id,
+        "run_id": 12,
+        "name": name,
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": started,
+        "completed_at": completed,
+        **fields,
+    }
+
+
+LINT = row("Lint", 31, "2026-01-01T23:59:59.999Z", "2026-01-02T00:00:00.002Z")
+TESTS = row(
+    "Run tests (linux)",
+    32,
+    "2026-01-01T16:00:01.1-08:00",
+    "2026-01-02T00:00:03Z",
+)
+
+
+def test_import_joins_exact_names_to_declared_ids_and_keeps_dependencies():
+    actual = import_actions(PLAN, {"total_count": 2, "jobs": [TESTS, LINT]})
+
+    assert actual == Workflow(
+        (Job("lint", 3, (), True), Job("tests", 1900, ("lint",), False))
+    )
+
+
+def test_import_accepts_all_pages_in_either_order():
+    pages = [
+        {"total_count": 2, "jobs": [TESTS]},
+        {"total_count": 2, "jobs": [LINT]},
+    ]
+
+    assert import_actions(PLAN, pages) == Workflow(
+        (Job("lint", 3, (), True), Job("tests", 1900, ("lint",), False))
+    )
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ([], "page"),
+        ({"total_count": 2, "jobs": [LINT]}, "incomplete"),
+        ({"total_count": True, "jobs": [LINT]}, "total_count"),
+        (
+            [{"total_count": 2, "jobs": [LINT]}, {"total_count": 3, "jobs": [TESTS]}],
+            "total_count",
+        ),
+        ({"total_count": 2, "jobs": [LINT, LINT]}, "job id"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "name": "Lint"}]}, "name"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "run_id": 15}]}, "run id"),
+        (
+            {"total_count": 2, "jobs": [{**LINT, "run_attempt": 1}, {**TESTS, "run_attempt": 2}]},
+            "attempt",
+        ),
+        (
+            {"total_count": 2, "jobs": [LINT, {**TESTS, "run_attempt": 1}]},
+            "attempt",
+        ),
+        ({"total_count": 1, "jobs": [LINT]}, "missing"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "name": "Run tests"}]}, "unexpected"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "conclusion": "skipped"}]}, "completed successfully"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "conclusion": "failure"}]}, "completed successfully"),
+        ({"total_count": 2, "jobs": [LINT, {**TESTS, "status": "in_progress"}]}, "completed successfully"),
+    ],
+)
+def test_import_rejects_unclear_archives(payload, message):
+    with pytest.raises(ValueError, match=message):
+        import_actions(PLAN, payload)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("started_at", None, "started_at"),
+        ("started_at", "2026-01-01T23:59:59", "timezone"),
+        ("started_at", "2026-02-30T23:59:59Z", "started_at"),
+        ("completed_at", "2026-01-01T23:59:59.998Z", "before"),
+        ("completed_at", "2026-01-02T00:00:00.000001Z", "whole milliseconds"),
+    ],
+)
+def test_import_rejects_invalid_intervals(field, value, message):
+    with pytest.raises(ValueError, match=message):
+        import_actions(PLAN, {"total_count": 2, "jobs": [{**LINT, field: value}, TESTS]})
+
+
+def test_import_accepts_zero_and_millisecond_exact_duration_with_microsecond_timestamps():
+    first = {
+        **LINT,
+        "started_at": "2026-01-02T00:00:01.000001Z",
+        "completed_at": "2026-01-02T00:00:01.000001Z",
+    }
+    second = {
+        **TESTS,
+        "started_at": "2026-01-02T00:00:01.000001Z",
+        "completed_at": "2026-01-02T00:00:01.017001Z",
+    }
+
+    workflow = import_actions(PLAN, {"total_count": 2, "jobs": [first, second]})
+
+    assert [job.duration_ms for job in workflow.jobs] == [0, 17]
+
+
+@pytest.mark.parametrize(
+    ("jobs", "message"),
+    [
+        ([], "nonempty"),
+        ([{"id": "lint", "name": "Lint", "target": 1}, PLAN["jobs"][1]], "target"),
+        ([{"id": "lint", "name": "Lint", "need": ["tests"]}, PLAN["jobs"][1]], "unknown"),
+        ([{"id": "lint", "name": "Lint", "needs": "tests"}, PLAN["jobs"][1]], "needs"),
+        ([{"id": "lint", "name": "Lint", "needs": ["lost"]}, PLAN["jobs"][1]], "unknown"),
+        ([{"id": "lint", "name": "Lint", "needs": ["tests"]}, PLAN["jobs"][1]], "cycle"),
+        ([PLAN["jobs"][0], {**PLAN["jobs"][1], "id": "lint"}], "duplicate job ID"),
+        ([PLAN["jobs"][0], {**PLAN["jobs"][1], "name": "Lint"}], "duplicate plan job name"),
+        ([PLAN["jobs"][0], {**PLAN["jobs"][1], "needs": ["lint", "lint"]}], "duplicate dependency"),
+    ],
+)
+def test_import_rejects_invalid_plans(jobs, message):
+    with pytest.raises(ValueError, match=message):
+        import_actions({"jobs": jobs}, {"total_count": 2, "jobs": [LINT, TESTS]})

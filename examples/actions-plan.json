@@ -1,0 +1,77 @@
+{
+  "jobs": [
+    {
+      "id": "checkout",
+      "name": "Checkout",
+      "needs": [],
+      "target": false
+    },
+    {
+      "id": "compile-native",
+      "name": "Compile native",
+      "needs": [
+        "checkout"
+      ],
+      "target": true
+    },
+    {
+      "id": "integration",
+      "name": "Integration",
+      "needs": [
+        "compile-native"
+      ],
+      "target": false
+    },
+    {
+      "id": "unit-tests",
+      "name": "Unit tests",
+      "needs": [
+        "checkout"
+      ],
+      "target": true
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage",
+      "needs": [
+        "unit-tests"
+      ],
+      "target": false
+    },
+    {
+      "id": "docs-build",
+      "name": "Docs build",
+      "needs": [
+        "checkout"
+      ],
+      "target": true
+    },
+    {
+      "id": "link-check",
+      "name": "Link check",
+      "needs": [
+        "docs-build"
+      ],
+      "target": false
+    },
+    {
+      "id": "security-scan",
+      "name": "Security scan",
+      "needs": [
+        "checkout"
+      ],
+      "target": false
+    },
+    {
+      "id": "publish",
+      "name": "Publish",
+      "needs": [
+        "coverage",
+        "integration",
+        "link-check",
+        "security-scan"
+      ],
+      "target": false
+    }
+  ]
+}

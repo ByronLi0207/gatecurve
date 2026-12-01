@@ -1,0 +1,86 @@
+{
+  "total_count": 9,
+  "jobs": [
+    {
+      "id": 1,
+      "run_id": 101,
+      "name": "Checkout",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:00:00Z",
+      "completed_at": "2026-12-01T00:00:12Z"
+    },
+    {
+      "id": 2,
+      "run_id": 101,
+      "name": "Compile native",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:00:12Z",
+      "completed_at": "2026-12-01T00:05:12Z"
+    },
+    {
+      "id": 3,
+      "run_id": 101,
+      "name": "Integration",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:05:12Z",
+      "completed_at": "2026-12-01T00:05:32Z"
+    },
+    {
+      "id": 4,
+      "run_id": 101,
+      "name": "Unit tests",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:00:12Z",
+      "completed_at": "2026-12-01T00:02:52Z"
+    },
+    {
+      "id": 5,
+      "run_id": 101,
+      "name": "Coverage",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:02:52Z",
+      "completed_at": "2026-12-01T00:04:50Z"
+    },
+    {
+      "id": 6,
+      "run_id": 101,
+      "name": "Docs build",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:00:12Z",
+      "completed_at": "2026-12-01T00:01:12Z"
+    },
+    {
+      "id": 7,
+      "run_id": 101,
+      "name": "Link check",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:01:12Z",
+      "completed_at": "2026-12-01T00:03:50Z"
+    },
+    {
+      "id": 8,
+      "run_id": 101,
+      "name": "Security scan",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:00:12Z",
+      "completed_at": "2026-12-01T00:03:02Z"
+    },
+    {
+      "id": 9,
+      "run_id": 101,
+      "name": "Publish",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-01T00:05:32Z",
+      "completed_at": "2026-12-01T00:05:50Z"
+    }
+  ]
+}
