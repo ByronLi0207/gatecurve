@@ -87,7 +87,17 @@ python -m gatecurve verify build/black-workflow.json build/black/certificate.jso
 | Modeled baseline in the declared dependency graph | 291 s |
 | Modeled duration at and beyond a 139/90× speedup of Windows ARM Python 3.11 | 193 s |
 
-The model suggests capping work on that one matrix job once it saves 98 seconds. Any further reduction in the modeled pipeline would also require work on another job. The archive records one run, and these savings come from a timing intervention in the model. [Download the offline HTML report](examples/real-actions/report.html)
+The model suggests capping work on that one matrix job once it saves 98 seconds. Any further reduction in the modeled pipeline would also require work on another job. The archive records one run, and these savings come from a timing intervention in the model. [Standalone Black report](examples/real-actions/report.html)
+
+### Build the offline report archive
+
+From the checkout, generate a ZIP containing the synthetic demo and Black reports, their normalized workflows, and their verified certificates.
+
+```sh
+python -m scripts.build_release_asset
+```
+
+Extract `build/release/gatecurve-offline-reports.zip` and open `black/report.html` or `demo/report.html` in a browser. Both reports work offline.
 
 ### Use your own archived Actions timings
 
