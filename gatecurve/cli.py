@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+from fractions import Fraction
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -20,7 +21,7 @@ from .formats import (
     verify_certificate,
     workflow_data,
 )
-from .publication import CURRENT, check_destinations, current_generation, publish
+from .publication import CURRENT, check_destinations, current_generation, publish, replace_outputs
 from .report import format_seconds, make_html
 
 
@@ -41,15 +42,20 @@ def _write(path: Path, content: str) -> None:
 def _generate(workflow, output: Path, title: str, input_paths=(), include_workflow=False, provenance=None):
     segments = sweep(workflow)
     verify(workflow, segments)
+    baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
+    if provenance is not None and Fraction(provenance["observed_span_ms"]) < baseline:
+        raise ValueError("the sidecar observed span is below the modeled baseline")
     report = make_html(workflow, segments, title, provenance=provenance)
     artifacts = {
         "certificate.json": json_text(certificate_data(workflow, segments)),
         "report.html": report,
         "workflow.json": json_text(workflow_data(workflow)),
     }
-    generation = publish(output, artifacts, input_paths, include_workflow=include_workflow)
+    aliases = ("certificate.json", "report.html")
+    if include_workflow:
+        aliases += ("workflow.json",)
+    generation = publish(output, artifacts, input_paths, aliases=aliases)
 
-    baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     floor = segments[0].fixed_ms
     print(f"Modeled baseline {format_seconds(baseline)}  |  Zero-time limit {format_seconds(floor)}")
     segment_label = "segment" if len(segments) == 1 else "segments"
@@ -85,8 +91,10 @@ def _parser():
     importer = commands.add_parser("import-actions", help="convert archived GitHub Actions job timing")
     importer.add_argument("plan", type=Path)
     importer.add_argument("jobs", type=Path)
-    importer.add_argument("--output", type=Path, required=True)
-    importer.add_argument("--provenance-output", type=Path, help="optional destination for an Actions timing sidecar")
+    output = importer.add_mutually_exclusive_group(required=True)
+    output.add_argument("--output", type=Path, help="write a workflow JSON file")
+    output.add_argument("--output-dir", type=Path, help="publish a snapshot with both workflow and provenance")
+    importer.add_argument("--provenance-output", type=Path, help="optional timing sidecar when using --output")
 
     check = commands.add_parser("verify", help="check a certificate against its input workflow")
     check.add_argument("workflow", type=Path, nargs="?")
@@ -104,24 +112,39 @@ def main(argv=None) -> int:
             check_destinations([arguments.output], [arguments.jobs])
             plan = draft_plan(read_json(arguments.jobs))
             _write(arguments.output, json_text(plan))
-            print(f"Drafted {len(plan['jobs'])} jobs to {arguments.output}. Fill in needs and target before analysis.")
+            print(f"Drafted {len(plan['jobs'])} jobs to {arguments.output}. Review needs and target, then set reviewed to true.")
         elif arguments.command == "import-actions":
-            outputs = [arguments.output]
+            inputs = [arguments.plan, arguments.jobs]
             sidecar = arguments.provenance_output
-            if sidecar is not None:
-                if sidecar.resolve() == arguments.output.resolve():
-                    raise ValueError("workflow and provenance outputs must be distinct")
-                outputs.append(sidecar)
-            check_destinations(outputs, [arguments.plan, arguments.jobs])
-            workflow, metadata = import_actions_with_provenance(
-                read_json(arguments.plan), read_json(arguments.jobs)
-            )
-            if sidecar is not None:
-                _write(sidecar, json_text(actions_provenance_data(workflow, metadata)))
-            _write(arguments.output, json_text(workflow_data(workflow)))
-            print(f"Imported {len(workflow.jobs)} jobs to {arguments.output}")
+            output = arguments.output
+            snapshot = arguments.output_dir
+            if snapshot is not None and sidecar is not None:
+                raise ValueError("use --provenance-output with --output")
+            if output is not None and sidecar is not None and sidecar.resolve() == output.resolve():
+                raise ValueError("workflow and provenance outputs must be distinct")
+
+            workflow, metadata = import_actions_with_provenance(read_json(inputs[0]), read_json(inputs[1]))
+            workflow_text = json_text(workflow_data(workflow))
+            provenance_text = json_text(actions_provenance_data(workflow, metadata))
+            if snapshot is not None:
+                generation = publish(
+                    snapshot,
+                    {"workflow.json": workflow_text, "provenance.json": provenance_text},
+                    inputs,
+                    aliases=(),
+                )
+                output = generation / "workflow.json"
+                sidecar = generation / "provenance.json"
+            else:
+                files = {sidecar: provenance_text} if sidecar is not None else {}
+                files[output] = workflow_text
+                replace_outputs(files, inputs)
+
+            print(f"Imported {len(workflow.jobs)} jobs to {output}")
             if sidecar is not None:
                 print(f"Provenance   {sidecar}")
+            if snapshot is not None:
+                print(f"Current      {snapshot / CURRENT}")
         elif arguments.command == "verify":
             snapshot = arguments.output_dir
             workflow_path, certificate_path = arguments.workflow, arguments.certificate

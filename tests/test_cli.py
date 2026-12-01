@@ -299,6 +299,11 @@ def test_draft_actions_plan_through_cli(tmp_path):
         job["id"] == f'job-{names[job["name"]]}' and job["needs"] == [] and not job["target"]
         for job in result["jobs"]
     )
+    assert result["reviewed"] is False
+    rejected = run("import-actions", output, capture, "--output", tmp_path / "workflow.json")
+    assert rejected.returncode == 2 and "reviewed" in rejected.stderr
+    result["reviewed"] = True
+    output.write_text(json.dumps(result))
     assert run("import-actions", output, capture, "--output", tmp_path / "workflow.json").returncode == 0
 
 
@@ -425,3 +430,117 @@ raise SystemExit(cli.main(["analyze", str(plan), "--output-dir", str(output)]))
     latest = _current_snapshot(output)
     assert "second" in (latest / "report.html").read_text()
     assert run("verify", previous / "workflow.json", previous / "certificate.json").returncode == 0
+
+
+def test_actions_import_restores_both_explicit_outputs_on_a_failed_replacement(tmp_path, monkeypatch):
+    from gatecurve import cli
+
+    example = ROOT / "examples" / "real-actions"
+    workflow = tmp_path / "workflow.json"
+    sidecar = tmp_path / "metadata" / "provenance.json"
+    sidecar.parent.mkdir()
+    sidecar.write_bytes(b"previous sidecar")
+    workflow.write_bytes(b"previous workflow")
+    replace = cli.os.replace
+    failed = False
+
+    def fail_workflow(source, destination):
+        nonlocal failed
+        if Path(destination) == workflow and not failed:
+            failed = True
+            raise OSError("simulated workflow replacement failure")
+        return replace(source, destination)
+
+    monkeypatch.setattr(cli.os, "replace", fail_workflow)
+    assert cli.main([
+        "import-actions", str(example / "plan.json"), str(example / "capture.json"),
+        "--output", str(workflow), "--provenance-output", str(sidecar),
+    ]) == 2
+    assert failed
+    assert (workflow.read_bytes(), sidecar.read_bytes()) == (b"previous workflow", b"previous sidecar")
+
+
+def test_import_snapshot_keeps_workflow_and_sidecar_paired(tmp_path):
+    example = ROOT / "examples" / "real-actions"
+    output = tmp_path / "import"
+    imported = run("import-actions", example / "plan.json", example / "capture.json", "--output-dir", output)
+    assert imported.returncode == 0, imported.stderr
+    pair = _current_snapshot(output)
+    assert {path.name for path in pair.iterdir()} == {"workflow.json", "provenance.json"}
+    assert all(str(pair / name) in imported.stdout for name in ("workflow.json", "provenance.json"))
+    assert not (output / "workflow.json").exists()
+    analyzed = run(
+        "analyze", pair / "workflow.json", "--provenance", pair / "provenance.json",
+        "--output-dir", tmp_path / "report",
+    )
+    assert analyzed.returncode == 0, analyzed.stderr
+
+
+def test_actions_report_rejects_observed_span_below_the_model(tmp_path):
+    example = ROOT / "examples" / "real-actions"
+    workflow, sidecar = tmp_path / "workflow.json", tmp_path / "provenance.json"
+    result = run(
+        "import-actions", example / "plan.json", example / "capture.json",
+        "--output", workflow, "--provenance-output", sidecar,
+    )
+    assert result.returncode == 0, result.stderr
+    metadata = json.loads(sidecar.read_text())
+    metadata["observed_span_ms"] = 0
+    sidecar.write_text(json.dumps(metadata))
+    output = tmp_path / "report"
+    rejected = run("analyze", workflow, "--provenance", sidecar, "--output-dir", output)
+    assert rejected.returncode == 2 and "observed span" in rejected.stderr and "modeled baseline" in rejected.stderr
+    assert not output.exists()
+
+
+def test_concurrent_imports_leave_matching_snapshot_pairs(tmp_path):
+    import time
+
+    from gatecurve.formats import parse_actions_provenance, parse_workflow
+
+    source = ROOT / "examples" / "real-actions"
+    capture = source / "capture.json"
+    output = tmp_path / "import"
+    assert run("import-actions", source / "plan.json", capture, "--output-dir", output).returncode == 0
+    original = _current_snapshot(output)
+    plan = json.loads((source / "plan.json").read_text())
+
+    def check_pair(directory):
+        workflow = parse_workflow(json.loads((directory / "workflow.json").read_text()))
+        sidecar = json.loads((directory / "provenance.json").read_text())
+        assert parse_actions_provenance(workflow, sidecar)["observed_span_ms"] == 295000
+
+    writers = []
+    seen = {original}
+    try:
+        for index in range(2):
+            job = plan["jobs"][index]
+            job["target"] = not job.get("target", False)
+            path = tmp_path / f"plan-{index}.json"
+            path.write_text(json.dumps(plan))
+            writers.append(subprocess.Popen(
+                [sys.executable, "-m", "gatecurve", "import-actions", str(path), str(capture),
+                 "--output-dir", str(output)],
+                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            ))
+        deadline = time.monotonic() + 15
+        while any(writer.poll() is None for writer in writers):
+            current = _current_snapshot(output)
+            if current not in seen:
+                check_pair(current)
+                seen.add(current)
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+        for writer in writers:
+            assert writer.returncode == 0, writer.communicate()
+    finally:
+        for writer in writers:
+            if writer.poll() is None:
+                writer.kill()
+            writer.communicate(timeout=10)
+
+    generations = sorted(original.parent.iterdir())
+    assert len(generations) == 3
+    assert _current_snapshot(output) in generations
+    for generation in generations:
+        check_pair(generation)

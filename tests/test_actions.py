@@ -200,7 +200,10 @@ def test_black_case_switches_between_two_real_matrix_cells():
     plateau, baseline = sweep(workflow)
 
     assert len(workflow.jobs) == 28
-    assert provenance == {"run_id": 46072515738, "run_attempt": 1, "observed_span_ms": 295_000}
+    assert provenance["run_id"] == 46072515738
+    assert provenance["run_attempt"] == 1
+    assert provenance["observed_span_ms"] == 295_000
+    assert provenance["job_labels"][baseline.path[0]] == "test (3.11, windows-11-arm)"
     assert plateau.hi == baseline.lo == Fraction(90, 139)
     assert plateau.fixed_ms == 193_000
     assert baseline.fixed_ms + baseline.targeted_ms == 291_000
@@ -208,11 +211,38 @@ def test_black_case_switches_between_two_real_matrix_cells():
     assert baseline.path == ("test-3.11-windows-11-arm", "coveralls-finish")
 
 
+def test_black_plan_matches_the_pinned_workflows_static_matrix_and_needs():
+    # Pinned source in examples/real-actions/README.md at commit 573c81eb.
+    # The archived successful push ran the three job groups declared there.
+    runners = ("ubuntu-latest", "macos-latest", "windows-latest", "windows-11-arm")
+    python_versions = ("3.11", "3.12", "3.13", "3.14", "3.15", "pypy3.12")
+    test_cells = {
+        f"test ({version}, {runner})"
+        for version in python_versions
+        for runner in runners
+        if (version, runner) != ("pypy3.12", "windows-11-arm")
+    }
+    uvloop_cells = {f"uvloop ({runner})" for runner in runners}
+    expected = {name: set() for name in test_cells | uvloop_cells}
+    expected["coveralls-finish"] = test_cells
+
+    example = Path(__file__).resolve().parents[1] / "examples" / "real-actions"
+    plan = read_json(example / "plan.json")["jobs"]
+    names_by_id = {job["id"]: job["name"] for job in plan}
+    actual = {
+        job["name"]: {names_by_id[need] for need in job.get("needs", [])}
+        for job in plan
+    }
+
+    assert actual == expected
+
+
 def test_draft_plan_copies_exact_names_in_numeric_id_order():
     display_name = "  Tests / Linux (3.9)  "
     second = {**TESTS, "id": 2, "name": display_name}
     pages = [{"total_count": 2, "jobs": [job]} for job in (LINT, second)]
     expected = {
+        "reviewed": False,
         "jobs": [
             {"id": "job-2", "name": display_name, "needs": [], "target": False},
             {"id": "job-31", "name": "Lint", "needs": [], "target": False},
@@ -221,6 +251,25 @@ def test_draft_plan_copies_exact_names_in_numeric_id_order():
 
     assert draft_plan(pages) == expected
     assert draft_plan(pages[::-1]) == expected
+
+
+def test_generated_plan_cannot_be_imported_until_dependencies_and_targets_are_reviewed():
+    archive = {"total_count": 2, "jobs": [LINT, TESTS]}
+    plan = draft_plan(archive)
+
+    with pytest.raises(ValueError, match="reviewed"):
+        import_actions(plan, archive)
+
+    plan["reviewed"] = True
+    assert import_actions(plan, archive) == Workflow((Job("job-31", 3), Job("job-32", 1900)))
+
+
+@pytest.mark.parametrize("value", [None, 1, "true", []])
+def test_reviewed_flag_requires_boolean_true(value):
+    plan = {**PLAN, "reviewed": value}
+
+    with pytest.raises(ValueError, match="reviewed"):
+        import_actions(plan, {"total_count": 2, "jobs": [LINT, TESTS]})
 
 
 @pytest.mark.parametrize(
@@ -257,7 +306,23 @@ def test_import_reports_run_attempt_and_observed_span(row_attempt, manifest_atte
     workflow, provenance = import_actions_with_provenance(PLAN, archive)
 
     assert workflow == import_actions(PLAN, page)
-    assert provenance == {"run_id": 12, "run_attempt": expected_attempt, "observed_span_ms": 3001}
+    assert provenance == {
+        "run_id": 12,
+        "run_attempt": expected_attempt,
+        "observed_span_ms": 3001,
+        "job_labels": {"lint": "Lint", "tests": "Run tests (linux)"},
+    }
+
+
+def test_import_provenance_keeps_exact_labels_for_scaffolded_job_ids():
+    display_name = "  Tests / Linux (3.9)  "
+    archive = {"total_count": 2, "jobs": [LINT, {**TESTS, "name": display_name}]}
+    plan = draft_plan(archive)
+    plan["reviewed"] = True
+
+    _, provenance = import_actions_with_provenance(plan, archive)
+
+    assert provenance["job_labels"] == {"job-31": "Lint", "job-32": display_name}
 
 
 def test_observed_span_preserves_exact_fractional_milliseconds():

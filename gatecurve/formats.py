@@ -134,7 +134,7 @@ def actions_provenance_data(workflow: Workflow, metadata: dict) -> dict:
 
 def parse_actions_provenance(workflow: Workflow, payload: object) -> dict:
     expected = {"schema_version", "workflow_sha256", "run_id", "run_attempt", "observed_span_ms"}
-    if not isinstance(payload, dict) or set(payload) != expected:
+    if not isinstance(payload, dict) or not expected <= set(payload) <= expected | {"job_labels"}:
         raise ValueError("expected a Gatecurve Actions provenance object")
     if type(payload["schema_version"]) is not int or payload["schema_version"] != 1:
         raise ValueError("unsupported Actions provenance schema version")
@@ -148,12 +148,25 @@ def parse_actions_provenance(workflow: Workflow, payload: object) -> dict:
         raise ValueError("provenance run_id must be a positive integer")
     if attempt is not None and (type(attempt) is not int or attempt < 1):
         raise ValueError("provenance run_attempt must be a positive integer or null")
-    if type(span) is int and span >= 0:
-        return {"run_id": run_id, "run_attempt": attempt, "observed_span_ms": span}
-    try:
-        exact = _fraction(span)
-        if exact.denominator > 1 and exact > 0:
-            return {"run_id": run_id, "run_attempt": attempt, "observed_span_ms": span}
-    except ValueError:
-        pass
-    raise ValueError("provenance observed_span_ms must be nonnegative integer milliseconds or a rational string")
+    if type(span) is int:
+        valid_span = span >= 0
+    else:
+        try:
+            exact = _fraction(span)
+            valid_span = exact.denominator > 1 and exact > 0
+        except ValueError:
+            valid_span = False
+    if not valid_span:
+        raise ValueError("provenance observed_span_ms must be nonnegative integer milliseconds or a rational string")
+
+    metadata = {"run_id": run_id, "run_attempt": attempt, "observed_span_ms": span}
+    if "job_labels" in payload:
+        labels = payload["job_labels"]
+        job_ids = {job.id for job in workflow.jobs}
+        if not isinstance(labels, dict) or any(
+            job_id not in job_ids or not isinstance(label, str) or not label.strip()
+            for job_id, label in labels.items()
+        ):
+            raise ValueError("provenance job_labels must map workflow job IDs to nonempty strings")
+        metadata["job_labels"] = labels
+    return metadata

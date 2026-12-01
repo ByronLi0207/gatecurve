@@ -46,10 +46,11 @@ def import_actions(workflow: object, jobs_payload: object) -> Workflow:
 
 
 def draft_plan(jobs_payload: object) -> dict:
-    """Draft one plan entry per archived job in numeric job ID order."""
+    """Draft an unreviewed plan in numeric job ID order."""
     archive = _read_archive(jobs_payload)
     ordered = sorted(archive.jobs.items(), key=lambda pair: pair[1].id)
     return {
+        "reviewed": False,
         "jobs": [
             {"id": f"job-{job.id}", "name": name, "needs": [], "target": False}
             for name, job in ordered
@@ -58,7 +59,7 @@ def draft_plan(jobs_payload: object) -> dict:
 
 
 def import_actions_with_provenance(workflow: object, jobs_payload: object) -> tuple[Workflow, dict]:
-    """Import the workflow and describe the observed span of archived jobs.
+    """Import the workflow with original display labels and archived timing.
 
     The span from earliest start to latest finish is an integer in milliseconds
     when possible and an exact rational string otherwise.
@@ -86,16 +87,20 @@ def import_actions_with_provenance(workflow: object, jobs_payload: object) -> tu
     last_finish = max(job.finish for job in timings.values())
     microseconds = (last_finish - first_start) // timedelta(microseconds=1)
     span_ms = Fraction(microseconds, 1000)
+    labels = {job_id: name for name, (job_id, _, _) in declared.items()}
     return imported, {
         "run_id": archive.run_id,
         "run_attempt": archive.run_attempt,
         "observed_span_ms": span_ms.numerator if span_ms.denominator == 1 else str(span_ms),
+        "job_labels": dict(sorted(labels.items())),
     }
 
 
 def _plan_jobs(workflow: object) -> dict[str, tuple[str, tuple[str, ...], bool]]:
-    if not isinstance(workflow, dict) or set(workflow) != {"jobs"}:
-        raise ValueError("the plan must be an object with a jobs field")
+    if not isinstance(workflow, dict) or not {"jobs"} <= set(workflow) <= {"jobs", "reviewed"}:
+        raise ValueError("the plan must be an object with a jobs field and optional reviewed flag")
+    if workflow.get("reviewed", True) is not True:
+        raise ValueError("review the plan dependencies and targets, then set reviewed to true")
     jobs = workflow["jobs"]
     if not isinstance(jobs, list) or not jobs:
         raise ValueError("plan jobs must be a nonempty array")

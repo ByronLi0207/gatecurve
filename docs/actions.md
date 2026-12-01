@@ -55,23 +55,56 @@ PY
 
 ## Expand the plan
 
-Draft from the captured job names before transcribing dependencies.
+Continue in the same shell so `$cache` still points to the attempt exported above.
 
 ```sh
-gatecurve draft-actions-plan capture.json --output plan.json
+capture="$cache/capture.json"
+plan="$cache/plan.json"
+python -m gatecurve draft-actions-plan "$capture" --output "$plan"
 ```
 
-Review the draft against the archived workflow. Each generated `job-<id>` uses the recorded job ID. Fill in all `needs` edges and set `target` on the jobs whose speedup you want to model.
+The draft uses each exact display name and a stable `job-<id>` from the archive. Open
+`"$plan"` and check the job names and dependencies against the workflow file at the run's
+commit. Expand a matrix dependency to the IDs of every required matrix job. Set `target`
+on the jobs you intend to accelerate. After reviewing both fields, change `"reviewed": false`
+to `"reviewed": true`. An intentionally empty set of targets is valid.
 
-Each plan row uses a unique local ID and the exact, case-sensitive display name in GitHub's job response. Expand matrix entries into individual rows. In the Black example, a coverage job depending on the matrix needs all 23 test IDs, including the two Windows Python 3.11 rows. Use the workflow file at the run's commit to determine dependencies. The `needs` array refers to local IDs, while `target` selects the tasks subjected to the shared speedup. [Black dependency plan](../examples/real-actions/plan.json)
+For the Black attempt above, use the checked plan to replay the case immediately.
 
-Choose an attempt and plan whose job names match one-to-one and whose jobs all completed successfully. If an attempt contains skipped jobs, duplicate display names, or a partial rerun, use a fully expanded successful attempt that matches your scope. An import error can also flag a declared dependency whose prerequisite completed after the dependent started.
+```sh
+plan=examples/real-actions/plan.json
+```
 
-The importer checks supplied row totals and identity uniqueness. When the REST response omits per-row `run_attempt`, the attempt number in the envelope is caller-supplied provenance from the URL. Keep the capture URL with the archive to document the source of its pages. For an observed first-to-last job span, subtract the earliest job start from the latest job completion. The modeled baseline sums job durations along the declared longest dependency path with unlimited runners. It excludes timing gaps such as waits for runners.
+The Black case tests independently check the 23 matrix cells, four independent uvloop jobs,
+and all 23 coverage prerequisites against the static facts in its pinned source. For another
+workflow, use its pinned definition to check the edges and matrix expansion. [GitHub job dependencies](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds)
 
+## Import and verify
 
-To show the observed span next to the modeled baseline, save a timing sidecar with
-`import-actions --provenance-output provenance.json` and pass it to `analyze --provenance provenance.json`.
-The sidecar includes the recorded run ID, attempt when available, and first-start-to-last-finish span.
-Its workflow digest checks that the timing sidecar accompanies the imported workflow. Keep the
-source URL and archive with the sidecar to document where the timestamps came from.
+Each plan row must match one successful archived job by its exact, unique display name. Use
+an attempt whose successful jobs match your scope, including every required prerequisite.
+Different attempt pages, duplicate names, or job timestamps that contradict a declared
+dependency cause import errors.
+
+```sh
+import_dir="$cache/import"
+report_dir="$cache/analysis"
+python -m gatecurve import-actions "$plan" "$capture" --output-dir "$import_dir"
+generation=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["generation"])' "$import_dir/current.json")
+python -m gatecurve analyze "$import_dir/$generation/workflow.json" \
+  --provenance "$import_dir/$generation/provenance.json" --output-dir "$report_dir"
+python -m gatecurve verify --output-dir "$report_dir"
+```
+
+Open `"$report_dir/report.html"` in a browser. The import publishes its workflow and timing
+sidecar together through `current.json`. Read the pointer once and use the files from that
+generation. To keep explicit file destinations, use `import-actions --output workflow.json
+--provenance-output provenance.json`. Those replacements are serialized and the CLI attempts
+to restore earlier files if a replacement fails.
+
+The importer checks row totals, identity uniqueness, and the run and attempt fields available
+in the archive. When a row omits `run_attempt`, the envelope records the caller-supplied
+attempt number from the source URL. Keep the archive and capture URL with the sidecar. The
+sidecar carries display labels and the span from the earliest start to the latest finish.
+The report compares this sidecar-supplied span with the modeled longest path. Gatecurve rejects
+a sidecar span below that path.

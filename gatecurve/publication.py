@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 import shutil
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -84,12 +84,83 @@ def _install_generation(stage: Path, generation: Path, artifacts: dict[str, byte
     os.replace(stage, generation)
 
 
-def publish(output: Path, artifacts: dict[str, str], inputs, *, include_workflow: bool) -> Path:
+class _RollbackError(OSError):
+    pass
+
+
+@contextmanager
+def _staging_directory(parent: Path):
+    stage = Path(mkdtemp(dir=parent, prefix=".gatecurve-"))
+    keep = False
+    try:
+        yield stage
+    except _RollbackError:
+        keep = True
+        raise
+    finally:
+        if not keep:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _replace_batch(replacements, backups) -> None:
+    """Replace staged files in order, restoring earlier paths after a failure."""
+    try:
+        for source, destination in replacements:
+            os.replace(source, destination)
+    except BaseException as failure:
+        # A signal can arrive after the final replacement has committed.
+        if not replacements[-1][0].exists():
+            raise
+        incomplete = []
+        for source, destination in reversed(replacements):
+            if source.exists():
+                continue
+            previous = backups.get(destination)
+            try:
+                if previous is None:
+                    destination.unlink()
+                else:
+                    os.replace(previous, destination)
+            except OSError:
+                incomplete.append(str(previous if previous is not None else destination))
+        if incomplete:
+            details = ", ".join(incomplete)
+            raise _RollbackError(f"publication rollback was incomplete; recovery paths: {details}") from failure
+        raise
+
+
+def replace_outputs(contents: dict[Path, str], inputs) -> None:
+    """Stage explicit import outputs on their respective filesystems."""
+    paths = list(contents)
+    if any(path.name == ".gatecurve.lock" for path in paths):
+        raise ValueError("an output path would replace the writer lock")
+    check_destinations(paths, inputs)
+    parents = sorted({path.parent.resolve() for path in paths})
+    for parent in parents:
+        parent.mkdir(parents=True, exist_ok=True)
+
+    with ExitStack() as stack:
+        for parent in parents:
+            stack.enter_context(_writer_lock(parent))
+        check_destinations(paths, inputs)
+        stages = {parent: stack.enter_context(_staging_directory(parent)) for parent in parents}
+        replacements = []
+        backups = {}
+        for index, destination in enumerate(paths):
+            stage = stages[destination.parent.resolve()]
+            source = stage / f"new-{index}"
+            source.write_bytes(contents[destination].encode("utf-8"))
+            if destination.exists():
+                previous = stage / f"previous-{index}"
+                shutil.copy2(destination, previous)
+                backups[destination] = previous
+            replacements.append((source, destination))
+        _replace_batch(replacements, backups)
+
+
+def publish(output: Path, artifacts: dict[str, str], inputs, *, aliases: tuple[str, ...]) -> Path:
     """Keep immutable artifacts together and replace their current pointer last."""
-    artifact_names = list(artifacts)
-    if not include_workflow:
-        artifact_names.remove("workflow.json")
-    destinations = [output / name for name in artifact_names]
+    destinations = [output / name for name in aliases]
     current = output / CURRENT
     check_destinations([*destinations, current], inputs)
     output.mkdir(parents=True, exist_ok=True)
@@ -108,44 +179,24 @@ def publish(output: Path, artifacts: dict[str, str], inputs, *, include_workflow
             raise ValueError("snapshot directory must not be a symbolic link")
         generation.parent.mkdir(exist_ok=True)
 
-        stage = Path(mkdtemp(dir=output, prefix=".gatecurve-"))
-        keep_stage = False
-        try:
+        with _staging_directory(output) as stage:
             backup = stage / "previous"
             backup.mkdir()
+            replacements = []
+            backups = {}
             for destination in destinations:
                 name = destination.name
-                (stage / name).write_bytes(contents[name])
+                source = stage / name
+                source.write_bytes(contents[name])
                 if destination.exists():
-                    shutil.copy2(destination, backup / name)
+                    previous = backup / name
+                    shutil.copy2(destination, previous)
+                    backups[destination] = previous
+                replacements.append((source, destination))
             staged_current = stage / CURRENT
             staged_current.write_bytes(pointer.encode("utf-8"))
             _install_generation(stage / "generation", generation, contents)
-
-            try:
-                for destination in destinations:
-                    os.replace(stage / destination.name, destination)
-                os.replace(staged_current, current)
-            except BaseException:
-                # A signal may arrive just after the pointer replacement succeeds.
-                if not staged_current.exists():
-                    raise
-                for destination in reversed(destinations):
-                    if (stage / destination.name).exists():
-                        continue
-                    previous = backup / destination.name
-                    try:
-                        if previous.exists():
-                            os.replace(previous, destination)
-                        else:
-                            destination.unlink()
-                    except OSError:
-                        keep_stage = True
-                if keep_stage:
-                    raise OSError(f"publication rollback was incomplete; backups are in {backup}")
-                raise
-        finally:
-            if not keep_stage:
-                shutil.rmtree(stage, ignore_errors=True)
+            replacements.append((staged_current, current))
+            _replace_batch(replacements, backups)
 
     return generation
