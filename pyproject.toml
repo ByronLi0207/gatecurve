@@ -23,10 +23,10 @@ gatecurve = "gatecurve.cli:main"
 Repository = "https://github.com/{{GITHUB_USER}}/gatecurve"
 
 [tool.setuptools]
-packages = ["gatecurve"]
+packages = ["gatecurve", "gatecurve.assets"]
 
 [tool.setuptools.package-data]
-gatecurve = ["assets/*.html", "assets/*.css", "assets/*.js"]
+"gatecurve.assets" = ["*.html", "*.css", "*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
