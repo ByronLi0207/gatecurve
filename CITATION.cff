@@ -3,6 +3,6 @@ message: "If you use Gatecurve, please cite this software."
 type: software
 title: Gatecurve
 authors:
-  - family-names: "{{AUTHOR}}"
+  - family-names: "ByronLi0207"
 version: 0.1.0
 license: MIT
