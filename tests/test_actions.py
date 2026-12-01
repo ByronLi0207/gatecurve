@@ -9,6 +9,8 @@ from gatecurve.formats import read_json
 
 
 PLAN = {
+    "schema_version": 1,
+    "reviewed": True,
     "jobs": [
         {"id": "lint", "name": "Lint", "target": True},
         {"id": "tests", "name": "Run tests (linux)", "needs": ["lint"]},
@@ -138,7 +140,7 @@ def test_import_accepts_zero_and_millisecond_exact_duration_with_microsecond_tim
 )
 def test_import_rejects_invalid_plans(jobs, message):
     with pytest.raises(ValueError, match=message):
-        import_actions({"jobs": jobs}, {"total_count": 2, "jobs": [LINT, TESTS]})
+        import_actions({**PLAN, "jobs": jobs}, {"total_count": 2, "jobs": [LINT, TESTS]})
 
 
 def test_import_accepts_an_attempt_manifest_with_only_some_row_attempt_fields():
@@ -242,6 +244,7 @@ def test_draft_plan_copies_exact_names_in_numeric_id_order():
     second = {**TESTS, "id": 2, "name": display_name}
     pages = [{"total_count": 2, "jobs": [job]} for job in (LINT, second)]
     expected = {
+        "schema_version": 1,
         "reviewed": False,
         "jobs": [
             {"id": "job-2", "name": display_name, "needs": [], "target": False},
@@ -336,3 +339,13 @@ def test_observed_span_preserves_exact_fractional_milliseconds():
 
     assert [job.duration_ms for job in workflow.jobs] == [3, 1900]
     assert provenance["observed_span_ms"] == "3000999/1000"
+
+
+@pytest.mark.parametrize("field", ["schema_version", "reviewed"])
+def test_deleting_a_required_plan_field_blocks_import(field):
+    payload = {"total_count": 2, "jobs": [LINT, TESTS]}
+    plan = draft_plan(payload)
+    plan["reviewed"] = True
+    del plan[field]
+    with pytest.raises(ValueError, match=field):
+        import_actions(plan, payload)

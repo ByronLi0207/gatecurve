@@ -9,6 +9,8 @@ from tempfile import NamedTemporaryFile
 
 from . import __version__
 from .actions import draft_plan, import_actions_with_provenance
+from .actions_capture import capture_public_attempt, read_workflow_yaml
+from .actions_topology import infer_draft_plan
 from .core import sweep, verify
 from .demo import demo_workflow
 from .formats import (
@@ -21,11 +23,13 @@ from .formats import (
     verify_certificate,
     workflow_data,
 )
-from .publication import CURRENT, check_destinations, current_generation, publish, replace_outputs
+from .publication import (
+    CURRENT, check_destinations, check_report_generation, current_generation, publish, replace_outputs,
+)
 from .report import format_seconds, make_html
 
 
-def _write(path: Path, content: str) -> None:
+def _write(path: Path, content: str, *, overwrite: bool = True) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(
         dir=path.parent, prefix=".gatecurve-", delete=False, mode="w", encoding="utf-8", newline="\n"
@@ -34,7 +38,13 @@ def _write(path: Path, content: str) -> None:
         try:
             stream.write(content)
             stream.close()
-            os.replace(temporary, path)
+            if overwrite:
+                os.replace(temporary, path)
+            else:
+                try:
+                    os.link(temporary, path)
+                except FileExistsError as exc:
+                    raise ValueError(f"{path} already exists. Use --force to replace the plan.") from exc
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -87,6 +97,13 @@ def _parser():
     draft = commands.add_parser("draft-actions-plan", help="draft job names and IDs from an archived attempt")
     draft.add_argument("jobs", type=Path)
     draft.add_argument("--output", type=Path, required=True)
+    draft.add_argument("--workflow", type=Path, help="optional commit-pinned Actions workflow YAML")
+    draft.add_argument("--force", action="store_true", help="replace an existing draft or plan")
+    capture = commands.add_parser("capture-actions-plan", help="capture a public attempt and suggest dependencies")
+    capture.add_argument("repository")
+    capture.add_argument("run_id", type=int)
+    capture.add_argument("attempt", type=int)
+    capture.add_argument("--output-dir", type=Path, required=True)
 
     importer = commands.add_parser("import-actions", help="convert archived GitHub Actions job timing")
     importer.add_argument("plan", type=Path)
@@ -99,7 +116,8 @@ def _parser():
     check = commands.add_parser("verify", help="check a certificate against its input workflow")
     check.add_argument("workflow", type=Path, nargs="?")
     check.add_argument("certificate", type=Path, nargs="?")
-    check.add_argument("--output-dir", type=Path, help="verify the current published snapshot")
+    check.add_argument("--output-dir", type=Path, help="verify the current generation's workflow and certificate")
+    check.add_argument("--check-report", action="store_true", help="also check the HTML bytes against the generation digest")
     return parser
 
 
@@ -108,11 +126,46 @@ def main(argv=None) -> int:
     try:
         if arguments.command == "demo":
             _generate(demo_workflow(), arguments.output_dir, "Release pipeline", include_workflow=True)
+        elif arguments.command == "capture-actions-plan":
+            output = arguments.output_dir
+            draft_path = output / "plan.json"
+            if draft_path.exists() or draft_path.is_symlink():
+                raise ValueError(f"{draft_path} already exists. Use a new output directory or draft-actions-plan --force.")
+            yaml_data, archive, source = capture_public_attempt(
+                arguments.repository, arguments.run_id, arguments.attempt, output
+            )
+            plan, warnings = infer_draft_plan(read_workflow_yaml(yaml_data), archive)
+            evidence = {
+                "capture.json": json_text(archive),
+                "source.json": json_text(source),
+                "workflow.yml": yaml_data.decode("utf-8"),
+            }
+            for name, content in evidence.items():
+                path = output / name
+                check_destinations([path], [])
+                if path.exists():
+                    if path.read_bytes() != content.encode("utf-8"):
+                        raise ValueError(f"{path} belongs to a different capture. Use a new output directory.")
+                    continue
+                _write(path, content, overwrite=False)
+            _write(draft_path, json_text(plan), overwrite=False)
+            print(f"Captured {len(plan['jobs'])} jobs. Review the plan at {draft_path}.")
+            for warning in warnings:
+                print(f"gatecurve: unresolved: {warning}", file=sys.stderr)
         elif arguments.command == "draft-actions-plan":
-            check_destinations([arguments.output], [arguments.jobs])
-            plan = draft_plan(read_json(arguments.jobs))
-            _write(arguments.output, json_text(plan))
+            inputs = [arguments.jobs]
+            if arguments.workflow is not None:
+                inputs.append(arguments.workflow)
+            check_destinations([arguments.output], inputs)
+            archive = read_json(arguments.jobs)
+            if arguments.workflow is None:
+                plan, warnings = draft_plan(archive), ()
+            else:
+                plan, warnings = infer_draft_plan(read_workflow_yaml(arguments.workflow.read_bytes()), archive)
+            _write(arguments.output, json_text(plan), overwrite=arguments.force)
             print(f"Drafted {len(plan['jobs'])} jobs to {arguments.output}. Review needs and target, then set reviewed to true.")
+            for warning in warnings:
+                print(f"gatecurve: unresolved: {warning}", file=sys.stderr)
         elif arguments.command == "import-actions":
             inputs = [arguments.plan, arguments.jobs]
             sidecar = arguments.provenance_output
@@ -148,6 +201,8 @@ def main(argv=None) -> int:
         elif arguments.command == "verify":
             snapshot = arguments.output_dir
             workflow_path, certificate_path = arguments.workflow, arguments.certificate
+            if arguments.check_report and snapshot is None:
+                raise ValueError("--check-report requires --output-dir")
             if snapshot is not None:
                 if workflow_path is not None or certificate_path is not None:
                     raise ValueError("choose either --output-dir or the workflow and certificate paths")
@@ -157,6 +212,9 @@ def main(argv=None) -> int:
                 raise ValueError("provide --output-dir or both workflow and certificate paths")
             workflow = parse_workflow(read_json(workflow_path))
             segments = verify_certificate(workflow, read_json(certificate_path))
+            if arguments.check_report:
+                check_report_generation(generation)
+                print("Verified the report bytes against the generation digest.")
             label = "segment" if len(segments) == 1 else "segments"
             print(f"Verified {len(segments)} {label} across the full interval [0, 1].")
         else:

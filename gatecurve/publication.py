@@ -68,6 +68,22 @@ def current_generation(output: Path) -> Path:
     return generation
 
 
+def _generation_digest(artifacts: dict[str, str]) -> str:
+    return hashlib.sha256(json_text(sorted(artifacts.items())).encode("utf-8")).hexdigest()
+
+
+def check_report_generation(generation: Path) -> None:
+    """Check report bytes against the selected snapshot's content address."""
+    artifacts = {}
+    for name in ("workflow.json", "certificate.json", "report.html"):
+        path = generation / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"the report generation needs a regular {name} file")
+        artifacts[name] = path.read_bytes().decode("utf-8")
+    if _generation_digest(artifacts) != generation.name:
+        raise ValueError("report generation digest does not match its published files")
+
+
 def _install_generation(stage: Path, generation: Path, artifacts: dict[str, bytes]) -> None:
     if generation.is_symlink() or (generation.exists() and not generation.is_dir()):
         raise ValueError("snapshot path must be a directory or a new path")
@@ -165,7 +181,7 @@ def publish(output: Path, artifacts: dict[str, str], inputs, *, aliases: tuple[s
     check_destinations([*destinations, current], inputs)
     output.mkdir(parents=True, exist_ok=True)
 
-    digest = hashlib.sha256(json_text(sorted(artifacts.items())).encode("utf-8")).hexdigest()
+    digest = _generation_digest(artifacts)
     generation_path = Path(GENERATIONS) / digest
     generation = output / generation_path
     contents = {name: text.encode("utf-8") for name, text in artifacts.items()}

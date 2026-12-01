@@ -1,4 +1,6 @@
 {
+  "schema_version": 1,
+  "reviewed": true,
   "jobs": [
     {
       "id": "checkout",

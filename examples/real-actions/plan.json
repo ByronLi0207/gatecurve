@@ -1,4 +1,6 @@
 {
+  "schema_version": 1,
+  "reviewed": true,
   "jobs": [
     {
       "id": "test-3.11-macos-latest",

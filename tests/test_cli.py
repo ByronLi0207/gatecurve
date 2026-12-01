@@ -544,3 +544,46 @@ def test_concurrent_imports_leave_matching_snapshot_pairs(tmp_path):
     assert _current_snapshot(output) in generations
     for generation in generations:
         check_pair(generation)
+
+
+def test_drafting_twice_preserves_the_reviewed_plan(tmp_path):
+    jobs = ROOT / "examples" / "real-actions" / "capture.json"
+    output = tmp_path / "plan.json"
+    assert run("draft-actions-plan", jobs, "--output", output).returncode == 0
+    plan = json.loads(output.read_bytes())
+    plan["reviewed"] = True
+    plan["jobs"][0]["target"] = True
+    output.write_text(json.dumps(plan))
+    saved = output.read_bytes()
+    rejected = run("draft-actions-plan", jobs, "--output", output)
+    assert rejected.returncode == 2 and "--force" in rejected.stderr
+    assert output.read_bytes() == saved
+    assert run("draft-actions-plan", jobs, "--output", output, "--force").returncode == 0
+    assert json.loads(output.read_bytes())["reviewed"] is False
+
+
+def test_report_check_detects_modified_snapshot_html(tmp_path):
+    output = tmp_path / "demo"
+    assert run("demo", "--output-dir", output).returncode == 0
+    checked = run("verify", "--output-dir", output, "--check-report")
+    assert checked.returncode == 0 and "generation digest" in checked.stdout
+    report = _current_snapshot(output) / "report.html"
+    report.write_bytes(report.read_bytes() + b"<!-- changed -->")
+    assert run("verify", "--output-dir", output).returncode == 0
+    changed = run("verify", "--output-dir", output, "--check-report")
+    assert changed.returncode == 2 and "generation digest" in changed.stderr
+
+
+def test_draft_reads_literal_workflow_for_archived_dependencies(tmp_path):
+    archived = json.loads((ROOT / "examples" / "actions-jobs.json").read_bytes())["jobs"][:2]
+    jobs = tmp_path / "capture.json"
+    jobs.write_text(json.dumps({"total_count": 2, "jobs": archived}))
+    lint, tests = [row["name"] for row in archived]
+    # Names are referenced verbatim so the hints do not depend on job IDs.
+    workflow = tmp_path / "workflow.yml"
+    workflow.write_text(f"jobs:\n  a:\n    name: {json.dumps(lint)}\n  b:\n    name: {json.dumps(tests)}\n    needs: a\n")
+    output = tmp_path / "plan.json"
+    result = run("draft-actions-plan", jobs, "--workflow", workflow, "--output", output)
+    assert result.returncode == 0, result.stderr
+    rows = {row["name"]: row for row in json.loads(output.read_bytes())["jobs"]}
+    assert rows[tests]["needs"] == [rows[lint]["id"]]

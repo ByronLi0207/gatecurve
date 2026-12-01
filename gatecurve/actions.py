@@ -37,8 +37,9 @@ def import_actions(workflow: object, jobs_payload: object) -> Workflow:
     """Join explicit dependencies to timings using exact REST job names.
 
     Pass all pages from the same attempt's jobs endpoint, which may omit the
-    attempt number in the response. A capture manifest records the source run
-    ID and attempt and checks them against row fields where available. Job
+    attempt number in the response. The manifest's run and attempt IDs are
+    checked against the fields present in each row. For a row without an
+    attempt number, the manifest's value is supplied by the caller. Job
     durations use the archived start and completion timestamps.
     """
     imported, _ = import_actions_with_provenance(workflow, jobs_payload)
@@ -50,6 +51,7 @@ def draft_plan(jobs_payload: object) -> dict:
     archive = _read_archive(jobs_payload)
     ordered = sorted(archive.jobs.items(), key=lambda pair: pair[1].id)
     return {
+        "schema_version": 1,
         "reviewed": False,
         "jobs": [
             {"id": f"job-{job.id}", "name": name, "needs": [], "target": False}
@@ -97,9 +99,11 @@ def import_actions_with_provenance(workflow: object, jobs_payload: object) -> tu
 
 
 def _plan_jobs(workflow: object) -> dict[str, tuple[str, tuple[str, ...], bool]]:
-    if not isinstance(workflow, dict) or not {"jobs"} <= set(workflow) <= {"jobs", "reviewed"}:
-        raise ValueError("the plan must be an object with a jobs field and optional reviewed flag")
-    if workflow.get("reviewed", True) is not True:
+    if not isinstance(workflow, dict) or set(workflow) - {"schema_version", "jobs", "reviewed"} or "jobs" not in workflow:
+        raise ValueError("the plan must contain schema_version, reviewed and jobs")
+    if type(workflow.get("schema_version")) is not int or workflow["schema_version"] != 1:
+        raise ValueError("the Actions plan requires schema_version 1")
+    if workflow.get("reviewed") is not True:
         raise ValueError("review the plan dependencies and targets, then set reviewed to true")
     jobs = workflow["jobs"]
     if not isinstance(jobs, list) or not jobs:

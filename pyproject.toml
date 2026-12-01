@@ -14,7 +14,8 @@ authors = [{name = "{{AUTHOR}}"}]
 dependencies = []
 
 [project.optional-dependencies]
-test = ["pytest>=8.3,<9"]
+actions = ["PyYAML>=6.0.2,<7"]
+test = ["pytest>=8.3,<9", "PyYAML>=6.0.2,<7"]
 
 [project.scripts]
 gatecurve = "gatecurve.cli:main"
