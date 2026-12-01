@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [demoPath, halfSwitchPath, sevenRegimesPath, nearCapPath, largeMultiPath] = process.argv.slice(2);
+const [demoPath, halfSwitchPath, sevenRegimesPath, nearCapPath, largeMultiPath, denseSwitchPath] = process.argv.slice(2);
 if (!demoPath) {
-  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO [HALF_SWITCH [SEVEN_REGIMES [NEAR_CAP [LARGE_MULTI]]]]");
+  throw new Error("Usage: node scripts/browser_smoke.mjs DEMO [HALF_SWITCH [SEVEN_REGIMES [NEAR_CAP [LARGE_MULTI [DENSE_SWITCHES]]]]]");
 }
 // The optional precision fixture has two consecutive 1 ms targeted jobs
 // in parallel with one 1 ms fixed job.
@@ -36,8 +36,10 @@ try {
   assert.equal(await demo.locator("#current").textContent(), "228 s");
   assert.match(await demo.locator("#savings").textContent(), /122 s saved/);
   const slider = demo.locator("#factor");
-  const exactPoints = await demo.locator("#presets button").evaluateAll((buttons) => buttons.map((button) => button.dataset.point));
-  assert.deepEqual(exactPoints, ["1", "7/10", "1/2", "2/5", "1/5", "0"]);
+  const mainPoints = await demo.locator("#presets button").evaluateAll((buttons) => buttons.map((button) => button.dataset.point));
+  assert.deepEqual(mainPoints, ["1", "1/2", "0"]);
+  const switchPicker = demo.getByRole("combobox", { name: "Exact switch" });
+  assert.equal(await switchPicker.locator('option[value="1/5"]').textContent(), "1/5 remaining · 5× speedup");
   await slider.focus();
   await slider.press("ArrowLeft");
   assert.notEqual(await slider.inputValue(), "500");
@@ -47,12 +49,16 @@ try {
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
   assert.match(await demo.locator("#fraction").textContent(), /≈ 3× speedup/);
-  await demo.locator('button[data-point="1/5"]').click();
+  await switchPicker.focus();
+  await demo.keyboard.type("1/5");
+  assert.equal(await switchPicker.inputValue(), "1/5");
   assert.equal(await demo.locator("#current").textContent(), "200 s");
+  assert.equal(await demo.locator("#fraction").textContent(), "1/5 remaining · 5× speedup");
   assert.match(await demo.locator("#boundary").textContent(), /Path switch at 1\/5\. Regimes 3 and 4 tie/);
   await demo.locator('button[data-segment="3"]').click();
   assert.match(await demo.locator("#path-count").textContent(), /^Regime 4 ·/);
   assert.equal(await demo.locator("#boundary").isVisible(), false);
+  assert.equal(await switchPicker.inputValue(), "");
   await demo.close();
 
   const mobile = await openReport(demoPath, { width: 390, height: 844 });
@@ -64,13 +70,32 @@ try {
     const half = await openReport(halfSwitchPath, { width: 1000, height: 860 });
     const preset = half.locator('button[data-point="1/2"]');
     assert.equal(await preset.count(), 1);
-    assert.match(await preset.textContent(), /2× · switch 1\/2/);
+    assert.equal(await preset.textContent(), "2×");
+    assert.equal(await half.getByRole("combobox", { name: "Exact switch" }).inputValue(), "1/2");
     await preset.click();
     assert.match(await half.locator("#boundary").textContent(), /Regimes 1 and 2 tie/);
     assert.deepEqual(await half.locator("#path strong").allTextContents(), ["1/2 ms", "1/2 ms"]);
     assert.deepEqual(await half.evaluate(() => Array.from(window.axisLabels)),
       ["0.001", "0.00125", "0.0015", "0.00175", "0.002"]);
     await half.close();
+  }
+  if (denseSwitchPath) {
+    const dense = await openReport(denseSwitchPath, { width: 390, height: 844 });
+    const picker = dense.getByRole("combobox", { name: "Exact switch" });
+    assert.equal(await dense.locator("#presets button").count(), 3);
+    assert.equal(await picker.locator("option:enabled").count(), 95);
+    assert.equal(await picker.locator('option[value="95/96"]').textContent(), "95/96 remaining · 96/95× speedup");
+    assert.equal(await dense.evaluate(() => document.documentElement.scrollWidth), 390);
+    await picker.focus();
+    await dense.keyboard.type("1/96");
+    assert.equal(await picker.inputValue(), "1/96");
+    assert.equal(await dense.locator("#fraction").textContent(), "1/96 remaining · 96× speedup");
+    assert.match(await dense.locator("#boundary").textContent(), /Regimes 95 and 96 tie/);
+    assert.equal(await dense.locator("#path > li").count(), 0);
+    await dense.getByRole("button", { name: "Show full path" }).press("Enter");
+    assert.equal(await dense.locator("#path > li").count(), 258);
+    assert.match(await dense.locator("#path > li").last().textContent(), /target-1/);
+    await dense.close();
   }
   if (sevenRegimesPath) {
     const seven = await openReport(sevenRegimesPath, { width: 1280, height: 960 });
@@ -158,7 +183,8 @@ try {
     (halfSwitchPath ? "; fractional milliseconds and tick labels passed" : "") +
     (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") +
     (nearCapPath ? "; 10,000 witness rows reused with a short announcement" : "") +
-    (largeMultiPath ? "; 24 regimes with 9,002-job witnesses expanded on demand" : "") + ".");
+    (largeMultiPath ? "; 24 regimes with 9,002-job witnesses expanded on demand" : "") +
+    (denseSwitchPath ? "; 95 exact switches navigable by keyboard" : "") + ".");
 } finally {
   await browser.close();
 }

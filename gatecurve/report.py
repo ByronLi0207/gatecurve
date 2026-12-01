@@ -54,6 +54,24 @@ def _table_witness(path, labels) -> str:
     return " &rarr; ".join(names)
 
 
+def _switch_label(point: Fraction) -> str:
+    return f"{point} remaining · {1 / point}× speedup"
+
+
+def _switch_picker(points: list[Fraction], selected: Fraction) -> str:
+    if not points:
+        return ""
+    placeholder = "" if selected in points else " selected"
+    options = [f'<option value="" disabled{placeholder}>Choose a switch</option>']
+    for point in points:
+        state = " selected" if point == selected else ""
+        options.append(f'<option value="{point}"{state}>{_switch_label(point)}</option>')
+    return (
+        '<div class="switch-control"><label for="switch-point">Exact switch</label>'
+        '<select id="switch-point">' + "".join(options) + "</select></div>"
+    )
+
+
 def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, provenance=None) -> str:
     assets = files("gatecurve").joinpath("assets")
     chart_segments = list(reversed(segments))
@@ -129,17 +147,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         separators=(",", ":"),
     ).replace("<", "\\u003c")
     switch_count = len(segments) - 1
-    switch_points = {segment.lo for segment in chart_segments[:-1]}
-    labels = {
-        Fraction(1): "Baseline",
-        selected: f"2× · switch {selected}" if selected in switch_points else "2×",
-        Fraction(0): "Zero time",
-    }
-    preset_buttons = []
-    for point in sorted(switch_points.union(labels), reverse=True):
-        label = labels.get(point, str(point))
-        pressed = "true" if point == selected else "false"
-        preset_buttons.append(f'<button class="preset" data-point="{point}" aria-pressed="{pressed}">{label}</button>')
+    switch_points = [segment.lo for segment in chart_segments[:-1]]
 
     archive_source = observed_span = ""
     if provenance is not None:
@@ -179,6 +187,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         active_jobs=f"{len(active.path):,} job" + ("s" if len(active.path) != 1 else ""),
         boundary=boundary,
         boundary_hidden="" if boundary else " hidden",
-        preset_buttons="".join(preset_buttons),
+        selected_setting=_switch_label(selected) if selected in switch_points else "50% remaining · 2× speedup",
+        switch_picker=_switch_picker(switch_points, selected),
         table="\n".join(table_rows),
     )

@@ -15,9 +15,9 @@
 body { margin: 0; }
 main { width: min(1360px, calc(100% - 88px)); margin: auto; }
 h1, h2, p, dl, dd { margin: 0; }
-button, input { font: inherit; }
+button, input, select { font: inherit; }
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }
@@ -94,12 +94,15 @@ h1 { font-size: clamp(2.65rem, 5.1vw, 5rem); letter-spacing: -.066em; line-heigh
 .controls { padding: 12px 18px 15px; }
 .control-label { display: flex; justify-content: space-between; gap: 12px; font-size: .88rem; }
 .control-label label { font-weight: 650; }
-.control-label output { color: var(--accent); text-align: right; }
+.control-label output { color: var(--accent); text-align: right; min-width: 0; overflow-wrap: anywhere; }
 input[type="range"] { width: 100%; margin: 9px 0 6px; accent-color: #69dfcc; cursor: ew-resize; }
-.presets { display: flex; flex-wrap: wrap; gap: 7px; }
-.preset, .inspect { background: #202a3a; border: 1px solid #3c4960; border-radius: 7px; color: #e4eaf6; }
+.presets { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.preset, .inspect, .switch-control select { background: #202a3a; border: 1px solid #3c4960; border-radius: 7px; color: #e4eaf6; }
 .preset { min-height: 34px; padding: 3px 10px; font: .76rem var(--mono); }
 .preset[aria-pressed="true"], .preset:hover, .inspect:hover { background: #28403f; border-color: #66b2a5; }
+.switch-control { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.switch-control label { font-size: .8rem; color: var(--muted); white-space: nowrap; }
+.switch-control select { width: 17rem; min-width: 0; min-height: 34px; padding: 4px 8px; font: .76rem var(--mono); }
 
 .path { list-style: none; margin: 14px 18px 0; padding: 0; max-height: 289px; overflow: auto; }
 .path li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 53px; padding: 7px 0; border-top: 1px solid var(--rule); font: .88rem var(--mono); }

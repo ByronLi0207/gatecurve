@@ -4,6 +4,7 @@ const data = JSON.parse(document.getElementById("gatecurve-data").textContent);
 const canvas = document.getElementById("curve");
 const slider = document.getElementById("factor");
 const presets = document.getElementById("presets");
+const switchPicker = document.getElementById("switch-point");
 const pathList = document.getElementById("path");
 const pathSummary = document.getElementById("path-summary");
 const pathToggle = document.getElementById("toggle-path");
@@ -327,21 +328,22 @@ function update(point) {
   setText(document.getElementById("current"), modeled);
   setText(document.getElementById("savings"), savings + " saved against baseline");
 
-  const percent = ratioLabel(100n * a, b);
-  let setting = percent + "% remaining";
-  if (a !== 0n) {
-    const speedup = ratioLabel(b, a);
-    setting += " · " + speedup + "× speedup";
-  }
-  if (compare(point, [BigInt(Math.round(1000 * approximate(point))), 1000n]) !== 0) {
-    setting += " · exact " + fractionText(point);
+  const rangeValue = String(Math.round(1000 * approximate(point)));
+  const isSwitch = activeIndex + 1 < segments.length && compare(active.lo, point) === 0;
+  const switchValue = isSwitch ? fractionText(point) : "";
+  let setting;
+  if (isSwitch) {
+    setting = switchValue + " remaining · " + fractionText([b, a]) + "× speedup";
+  } else {
+    setting = ratioLabel(100n * a, b) + "% remaining";
+    if (a !== 0n) setting += " · " + ratioLabel(b, a) + "× speedup";
+    if (compare(point, [BigInt(rangeValue), 1000n]) !== 0) setting += " · exact " + fractionText(point);
   }
   setText(document.getElementById("fraction"), setting);
-  const rangeValue = String(Math.round(1000 * approximate(point)));
   if (slider.value !== rangeValue) slider.value = rangeValue;
   if (slider.getAttribute("aria-valuetext") !== setting) slider.setAttribute("aria-valuetext", setting);
 
-  const isSwitch = activeIndex + 1 < segments.length && compare(active.lo, point) === 0;
+  if (switchPicker && switchPicker.value !== switchValue) switchPicker.value = switchValue;
   if (boundary.hidden === isSwitch) boundary.hidden = !isSwitch;
   if (isSwitch) {
     setText(boundary, "Path switch at " + fractionText(point)
@@ -367,6 +369,9 @@ function update(point) {
 for (const [point, button] of presetButtons) {
   button.addEventListener("click", () => update(parseFraction(point)));
 }
+switchPicker?.addEventListener("change", () => {
+  if (switchPicker.value) update(parseFraction(switchPicker.value));
+});
 for (const button of intervalButtons) {
   button.addEventListener("click", () => {
     const { lo: [a, b], hi: [c, d] } = segments[Number(button.dataset.segment)];

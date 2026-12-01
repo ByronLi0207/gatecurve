@@ -4,9 +4,13 @@ import argparse
 from pathlib import Path
 from time import perf_counter
 import tracemalloc
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 
 from gatecurve.core import Job, Workflow, sweep, verify
 from gatecurve.report import make_html
+from gatecurve.formats import json_text, workflow_data
 
 
 def near_edge_cap():
@@ -17,9 +21,9 @@ def near_edge_cap():
     return Workflow(tuple(jobs))
 
 
-def long_witnesses(chain_size=256, regimes=96):
+def long_witnesses(chain_size=256, regimes=96, lookback=1):
     jobs = [
-        Job(f"chain-{index}", 3, (f"chain-{index - 1}",) if index else ())
+        Job(f"chain-{index}", 3, tuple(f"chain-{prior}" for prior in range(max(0, index - lookback), index)))
         for index in range(chain_size)
     ]
     # Consecutive branch lines meet at x = i / regimes, in increasing order.
@@ -64,18 +68,44 @@ def measure(label, build):
     print(f"  Traced Python peak {peak / (1024 ** 2):.2f} MiB  HTML {report_bytes:,} bytes")
 
 
+def measure_cli(directory: Path):
+    directory.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=directory) as temp:
+        workspace = Path(temp)
+        output = workspace / "output"
+        source = workspace / "workflow.json"
+        workflow = long_witnesses(chain_size=9000, regimes=24, lookback=20)
+        source.write_text(json_text(workflow_data(workflow)), encoding="utf-8")
+        started = perf_counter()
+        subprocess.run([sys.executable, "-m", "gatecurve", "analyze", str(source),
+                        "--output-dir", str(output)], check=True, capture_output=True)
+        elapsed = perf_counter() - started
+        size = sum(path.stat().st_size for path in output.rglob("*") if path.is_file())
+        edges = sum(len(job.needs) for job in workflow.jobs)
+        certificate_bytes = (output / "certificate.json").stat().st_size
+        print(f"CLI workload: {len(workflow.jobs):,} jobs, {edges:,} edges, 24 regimes")
+        print(f"  Analyze {elapsed:.3f} s  Certificate {certificate_bytes:,} bytes  Output {size:,} bytes")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     reports = parser.add_mutually_exclusive_group()
     reports.add_argument("--near-cap-report", type=Path, help="write the near-cap browser fixture")
     reports.add_argument("--large-multi-report", type=Path, help="write the large multi-regime browser fixture")
+    reports.add_argument("--many-regime-report", type=Path, help="write the 96-regime browser fixture")
+    reports.add_argument("--cli-scale", type=Path, help="measure CLI analysis under a temporary directory here")
     arguments = parser.parse_args()
-    output = arguments.near_cap_report or arguments.large_multi_report
+    if arguments.cli_scale is not None:
+        measure_cli(arguments.cli_scale)
+        return
+    output = arguments.near_cap_report or arguments.large_multi_report or arguments.many_regime_report
     if output is not None:
         if arguments.near_cap_report:
             title, workflow = "Near edge cap", near_edge_cap()
-        else:
+        elif arguments.large_multi_report:
             title, workflow = "Large graph, many regimes", large_workflow()
+        else:
+            title, workflow = "Long witnesses, many regimes", long_witnesses()
         segments = sweep(workflow)
         verify(workflow, segments)
         output.parent.mkdir(parents=True, exist_ok=True)

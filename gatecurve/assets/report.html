@@ -45,12 +45,15 @@
         <div class="controls">
           <div class="control-label">
             <label for="factor">Targeted job durations</label>
-            <output id="fraction" for="factor">50% remaining · 2× speedup</output>
+            <output id="fraction" for="factor">$selected_setting</output>
           </div>
           <input id="factor" type="range" min="0" max="1000" value="500" dir="rtl" disabled
             aria-describedby="fraction">
-          <div id="presets" class="presets" aria-label="Exact retained fractions" hidden>
-            $preset_buttons
+          <div id="presets" class="presets" role="group" aria-label="Speed controls" hidden>
+            <button class="preset" type="button" data-point="1" aria-pressed="false">Baseline</button>
+            <button class="preset" type="button" data-point="1/2" aria-pressed="true">2×</button>
+            <button class="preset" type="button" data-point="0" aria-pressed="false">Zero time</button>
+            $switch_picker
           </div>
           <noscript><p>The interval table below contains the exact results.</p></noscript>
         </div>

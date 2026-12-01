@@ -20,6 +20,7 @@ def test_report_preserves_sub_millisecond_values_without_javascript():
     assert '<strong>1/2 ms</strong></li>' in report
     assert '>Modeled baseline</h2>' in report
     assert "Observed job span" not in report
+    assert '<select id="switch-point"' not in report
 
 
 def test_report_marks_approximation_and_keeps_exact_milliseconds():
@@ -27,17 +28,25 @@ def test_report_marks_approximation_and_keeps_exact_milliseconds():
     assert 'id="current">≈ 1 s (2,001/2 ms)</strong>' in report
 
 
-def test_report_numbers_seven_regimes_and_combines_half_switch_preset():
+def test_report_numbers_seven_regimes_and_lists_exact_switches_in_the_picker():
     fixture = Path(__file__).resolve().parents[1] / "examples" / "seven-regimes-workflow.json"
     workflow = parse_workflow(read_json(fixture))
     segments = sweep(workflow)
     assert len(segments) == 7
     assert Fraction(1, 2) in {segment.lo for segment in segments}
     report = make_html(workflow, segments, "Report test")
-    assert re.findall(r'data-point="([^"\n]+)"', report) == [
-        "1", "3/5", "1/2", "2/5", "3/10", "1/5", "1/10", "0",
+    assert re.findall(r'data-point="([^"\n]+)"', report) == ["1", "1/2", "0"]
+    switches = re.findall(r'<option value="([\d/]+)"(?: selected)?>([^<]+)</option>', report)
+    assert switches == [
+        ("3/5", "3/5 remaining · 5/3× speedup"),
+        ("1/2", "1/2 remaining · 2× speedup"),
+        ("2/5", "2/5 remaining · 5/2× speedup"),
+        ("3/10", "3/10 remaining · 10/3× speedup"),
+        ("1/5", "1/5 remaining · 5× speedup"),
+        ("1/10", "1/10 remaining · 10× speedup"),
     ]
-    assert "2× · switch 1/2" in report
+    assert '<option value="1/2" selected>' in report
+    assert '<label for="switch-point">Exact switch</label>' in report
     labels = re.findall(r'<span class="regime">Regime (\d+)</span>', report)
     assert labels == list(map(str, range(1, 8)))
     assert "Regimes 2 and 3 tie at this point." in report

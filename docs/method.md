@@ -48,6 +48,11 @@ workflow and certificate from its relative `generation` path.
 python -m gatecurve verify --output-dir build/demo
 ```
 
+Add `--check-report` to recalculate the selected generation digest over the workflow, certificate,
+and HTML. This checks the HTML bytes against the published snapshot ID. The certificate covers the
+workflow's modeled timings and witness paths. GitHub origin and observed timing labels come from
+the capture and sidecar.
+
 A writer installs the full snapshot before atomically replacing the pointer. A previously selected
 snapshot stays available after another run publishes. Identical artifacts reuse the same generation.
 
@@ -72,14 +77,23 @@ and exact intervals. The third combines a near-capacity graph with many long wit
 
 | Workload | Jobs | Dependencies | Regimes | Longest witness | Construct | Sweep | Verify | Render | Python peak | HTML bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.395 s | 0.213 s | 0.048 s | 0.052 s | 23.72 MiB | 500,259 |
-| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.161 s | 0.075 s | 0.006 s | 0.99 MiB | 101,779 |
-| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.063 s | 0.910 s | 0.403 s | 0.047 s | 11.96 MiB | 560,483 |
+| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.262 s | 0.191 s | 0.045 s | 0.045 s | 23.72 MiB | 501,123 |
+| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.147 s | 0.068 s | 0.005 s | 0.97 MiB | 101,670 |
+| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.080 s | 0.698 s | 0.368 s | 0.042 s | 12.00 MiB | 561,262 |
 
 One local run on Apple arm64 with CPython 3.9.6 supplied these measurements. All timings include
 allocation tracing. The peak covers traced Python allocations from construction through rendering.
 A common path prefix and the distinct suffixes are stored together once in the HTML. Short
 paths can be read as text. Longer paths start as summaries and expand on demand in the active
 witness panel. Slider movements reuse existing rows while the witness stays the same. The
-browser job exercises interaction with both the near-cap and 24-regime reports. Regime count
-varies independently of the graph validation caps.
+browser job exercises the near-cap and 24-regime reports and uses the exact switch menu from
+the keyboard on the 96-regime fixture. Regime count varies independently of the graph validation caps.
+
+To measure end-to-end CLI time and output size, run the denser 24-regime workload with 9,048 jobs
+and 179,838 edges. One run on the same system took 1.468 s and wrote a 4,729,485-byte certificate
+and 15,509,920 bytes across the output directory's files. The CLI measurement includes process
+startup, JSON loading, validation, solving, certificate verification, rendering, and publication.
+
+```sh
+python -m scripts.benchmark --cli-scale build/scale
+```
