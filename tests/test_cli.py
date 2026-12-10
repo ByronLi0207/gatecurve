@@ -364,8 +364,22 @@ def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch)
     assert {name: (tmp_path / name).read_bytes() for name in filenames} == previous
 
 
+def _read_pointer(path):
+    # On Windows a reader can be refused while a writer replaces the pointer file.
+    import time
+
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
+
+
 def _current_snapshot(output):
-    pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
+    pointer = json.loads(_read_pointer(output / "current.json"))
     assert pointer["schema_version"] == 2
     assert pointer["kind"] in {"analysis", "actions-import"}
     generation = Path(pointer["generation"])
