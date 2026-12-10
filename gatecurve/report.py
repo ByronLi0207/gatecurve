@@ -182,11 +182,12 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         attempt = provenance["run_attempt"]
         attempt_label = f"Attempt <b>{attempt:d}</b>" if attempt is not None else "Attempt unknown"
         archive_source = f'<p class="archive-source">GitHub Actions run <b>{run:d}</b> · {attempt_label}</p>'
-        observed = _format_duration(provenance["observed_span_ms"])
-        observed_span = (
-            f'<span class="observed-span">Observed job span <b>{observed}</b>'
-            '<span class="span-definition">From the first job start to the last job finish.</span></span>'
-        )
+        if "observed_span_ms" in provenance:
+            observed = _format_duration(provenance["observed_span_ms"])
+            observed_span = (
+                f'<span class="observed-span">Observed job span <b>{observed}</b>'
+                '<span class="span-definition">From the first job start to the last job finish.</span></span>'
+            )
 
     boundary = ""
     if tied is not None:

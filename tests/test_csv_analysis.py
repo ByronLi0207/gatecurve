@@ -7,6 +7,8 @@ from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -121,3 +123,55 @@ def test_markdown_distinguishes_nearby_switches_and_preserves_exact_time(tmp_pat
         f"| {first}x | {duration} s | `middle-base` > `middle-fast` |",
         f"| {second}x | 200,000,000.001 s | `fixed` |",
     ]
+
+
+def test_csv_speedup_to_release_gate_accepts_spreadsheet_export(tmp_path):
+    source = tmp_path / "release.CSV"
+    content = (
+        "\ufeff ID , Duration_S , Needs , TARGET , Team \r\n"
+        "checkout,20,,false,Platform\r\n"
+        "\r\n"
+        'compile,"1,200.5",checkout,TRUE,Build\r\n'
+        "package,90,compile,false,Build\r\n"
+        'signing-check,"1,080.75",checkout,false,Release\r\n'
+        "release-gate,15,package;signing-check,false,Release\r\n"
+        'nightly-scan,"1,820",checkout,false,Security\r\n'
+    )
+    source.write_bytes(content.encode("utf-8"))
+    result = run(
+        "analyze", source, "--speedup", "1.25", "--finish-at", "release-gate",
+        "--format", "markdown", "--output-dir", tmp_path / "out",
+    )
+    assert result.returncode == 0, result.stderr
+
+    # Compare the two dependency chains by hand. Their finish times move from
+    # 1,325.5 and 1,115.75 s at baseline to 1,085.4 and 1,115.75 s at 1.25x.
+    summary = result.stdout.splitlines()[0]
+    assert "1.25x" in summary
+    assert "1,115.75 s" in summary
+    assert "209.75 s" in summary
+    assert "`checkout` > `signing-check` > `release-gate`" in summary
+    assert "1,325.5 s" in result.stdout
+    assert "nightly-scan" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("bad_duration", "hint"),
+    [("", "Enter nonnegative seconds"), ("slow", "expected nonnegative decimal seconds")],
+)
+def test_csv_speedup_reports_duration_cell_to_fix(tmp_path, bad_duration, hint):
+    source = tmp_path / "release.csv"
+    content = (
+        "\ufeff ID , Duration_S , Needs , TARGET \r\n"
+        "\r\n"
+        f"build,{bad_duration},,true\r\n"
+        "required-test,20,build,false\r\n"
+    )
+    source.write_bytes(content.encode("utf-8"))
+    output = tmp_path / "out"
+    result = run("analyze", source, "--speedup", "1.25", "--finish-at", "required-test", "--output-dir", output)
+
+    assert result.returncode == 2
+    assert f"{source}: line 3, column 'duration_s'" in result.stderr
+    assert hint in result.stderr
+    assert not output.exists()

@@ -1,0 +1,7 @@
+id,duration_s,needs,target
+checkout,14.5,,false
+build-release,"1,250",checkout,true
+package-smoke,125,build-release,false
+compatibility-test,"1,220",checkout,false
+release-gate,12.5,package-smoke; compatibility-test,false
+nightly-security-scan,"1,800",,false

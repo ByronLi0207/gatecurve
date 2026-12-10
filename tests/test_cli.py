@@ -32,6 +32,106 @@ def test_default_analysis_writes_only_the_report_it_prints(tmp_path, command):
     assert missing.returncode == 2 and "--details" in missing.stderr
 
 
+@pytest.fixture
+def merge_workflow(tmp_path):
+    source = tmp_path / "workflow.json"
+    source.write_text(json.dumps({"jobs": [
+        {"id": "publish", "duration_ms": 40000, "needs": ["required-test"]},
+        {"id": "required-test", "duration_ms": 30000, "needs": ["build", "policy"]},
+        {"id": "build", "duration_ms": 300000, "needs": ["checkout"], "target": True},
+        {"id": "scan", "duration_ms": 900000, "target": True},
+        {"id": "policy", "duration_ms": 265000, "needs": ["checkout"]},
+        {"id": "checkout", "duration_ms": 10000},
+    ]}), encoding="utf-8")
+    return source
+
+
+@pytest.mark.parametrize(("factor", "estimate", "saved", "path"), [
+    ("1.25", "1,174.6", "240.9", "checkout > build-linux > integration > publish"),
+    ("3", "612.5", "803", "checkout > security-scan > publish"),
+])
+def test_analyze_speedup_reports_an_arbitrary_factor_for_the_full_workflow(tmp_path, factor, estimate, saved, path):
+    result = run(
+        "analyze", ROOT / "examples" / "release-workflow.csv", "--speedup", factor,
+        "--output-dir", tmp_path / "out",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == (
+        f"At {factor}x speedup: {estimate} s, saving {saved} s. Limited by: {path}"
+    )
+    assert "Modeled pipeline time: 1,415.5 s." in result.stdout
+    assert "Then limited by" not in result.stdout
+
+
+def test_analyze_finish_at_reports_only_the_gate_and_its_dependencies(tmp_path, merge_workflow):
+    result = run("analyze", merge_workflow, "--finish-at", "required-test", "--output-dir", tmp_path / "out")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == (
+        "Modeled time to required-test: 340 s. Limited by: checkout > build > required-test"
+    )
+    assert "Target jobs: build" in result.stdout
+    assert "scan" not in result.stdout and "publish" not in result.stdout
+
+
+@pytest.mark.parametrize("output_format", ["text", "markdown"])
+def test_analyze_combines_speedup_and_finish_at_against_manual_path_sums(tmp_path, merge_workflow, output_format):
+    # Exactly two paths reach required-test. Their maxima give the times,
+    # independently of the production curve solver.
+    fixed_path = 10 + 265 + 30
+    baseline = max(10 + 300 + 30, fixed_path)
+    estimate = max(10 + 300 * 4 // 5 + 30, fixed_path)
+    result = run(
+        "analyze", merge_workflow, "--speedup", "1.25", "--finish-at", "required-test",
+        "--format", output_format, "--output-dir", tmp_path / "out",
+    )
+    assert result.returncode == 0, result.stderr
+    labels = ("checkout", "build", "policy", "required-test")
+    if output_format == "markdown":
+        labels = tuple(f"`{job}`" for job in labels)
+    checkout, build, policy, finish = labels
+    assert result.stdout.splitlines()[0] == (
+        f"At 1.25x speedup: {estimate} s to {finish}, saving {baseline - estimate} s. "
+        f"Limited by: {checkout} > {policy} > {finish}"
+    )
+    assert f"Modeled time to {finish}: {baseline} s. Limited by: {checkout} > {build} > {finish}" in result.stdout
+    assert "scan" not in result.stdout and "publish" not in result.stdout
+
+
+@pytest.mark.parametrize("factor", ["0", "0.999", "nan", "inf", "1.25x"])
+def test_analyze_rejects_invalid_speedup(tmp_path, merge_workflow, factor):
+    output = tmp_path / "out"
+    result = run("analyze", merge_workflow, "--speedup", factor, "--output-dir", output)
+    assert result.returncode == 2
+    assert "--speedup" in result.stderr and "decimal" in result.stderr
+    assert not output.exists()
+
+
+def test_analyze_rejects_unknown_finish_job(tmp_path, merge_workflow):
+    output = tmp_path / "out"
+    result = run("analyze", merge_workflow, "--finish-at", "typo", "--output-dir", output)
+    assert result.returncode == 2
+    assert str(merge_workflow) in result.stderr and "--finish-at" in result.stderr and "typo" in result.stderr
+    assert not output.exists()
+
+
+def test_analyze_saves_a_verifiable_scoped_workflow(tmp_path, merge_workflow):
+    output = tmp_path / "out"
+    result = run(
+        "analyze", merge_workflow, "--finish-at", "required-test", "--speedup", "1", "--details",
+        "--output-dir", output,
+    )
+    assert result.returncode == 0, result.stderr
+    scenario = result.stdout.splitlines()[0]
+    assert scenario.startswith("At 1x speedup: 340 s to required-test, saving 0 s.")
+    assert "Gate time" in result.stdout and "60/53x" in result.stdout
+    saved = _current_snapshot(output) / "workflow.json"
+    assert {job["id"] for job in json.loads(saved.read_text(encoding="utf-8"))["jobs"]} == {
+        "checkout", "build", "policy", "required-test",
+    }
+    verified = run("verify", "--output-dir", output, "--check-report")
+    assert verified.returncode == 0, verified.stderr
+
+
 def test_demo_is_reproducible_and_verifiable(tmp_path):
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -418,6 +518,19 @@ def test_optional_actions_sidecar_binds_observed_report_to_workflow(tmp_path):
         assert "job-140752554197" not in result.stdout
     report = (output / "report.html").read_text(encoding="utf-8")
     assert all(value in report for value in ("295 s", "291 s", "46072515738"))
+
+    gate = next(job_id for job_id, label in metadata["job_labels"].items() if label == "test (3.11, windows-11-arm)")
+    scoped_output = tmp_path / "scoped"
+    scoped = run(
+        "analyze", workflow, "--provenance", provenance, "--output-dir", scoped_output,
+        "--finish-at", gate, "--speedup", "1.25", "--format", "markdown",
+    )
+    assert scoped.returncode == 0, scoped.stderr
+    assert "`test (3.11, windows-11-arm)`" in scoped.stdout.splitlines()[0]
+    assert "Observed job span" not in scoped.stdout
+    scoped_report = (scoped_output / "report.html").read_text(encoding="utf-8")
+    assert "test (3.11, windows-11-arm)" in scoped_report
+    assert "Observed job span <b>" not in scoped_report
 
     metadata["workflow_sha256"] = "0" * 64
     provenance.write_text(json.dumps(metadata))

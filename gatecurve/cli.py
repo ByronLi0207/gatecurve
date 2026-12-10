@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import sys
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -12,7 +13,7 @@ from . import __version__
 from .actions import draft_plan, import_actions_with_provenance
 from .actions_capture import capture_public_attempt, read_workflow_yaml
 from .actions_topology import infer_draft_plan
-from .core import sweep, verify
+from .core import Workflow, sweep, verify
 from .csv_input import read_workflow_csv
 from .demo import demo_workflow
 from .formats import (
@@ -58,7 +59,32 @@ def _write(path: Path, content: str, *, overwrite: bool = True) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _summary_lines(workflow, segments, *, provenance=None, report_path=None, markdown=False, details=False):
+def _speedup_factor(value: str) -> Decimal:
+    if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+        factor = Decimal(value)
+        if factor >= 1:
+            return factor
+    raise argparse.ArgumentTypeError("enter a decimal factor of at least 1, such as 1.25")
+
+
+def _finish_at_workflow(workflow: Workflow, job_id: str, source: Path) -> Workflow:
+    jobs = {job.id: job for job in workflow.jobs}
+    if job_id not in jobs:
+        raise ValueError(f"{source}: --finish-at job ID {job_id!r} was not found. Use an exact job ID from the input.")
+    included = {job_id}
+    pending = [job_id]
+    while pending:
+        for need in jobs[pending.pop()].needs:
+            if need not in included:
+                included.add(need)
+                pending.append(need)
+    return Workflow(tuple(job for job in workflow.jobs if job.id in included))
+
+
+def _summary_lines(
+    workflow, segments, *, provenance=None, report_path=None, markdown=False, details=False,
+    factor=None, finish_at=None,
+):
     """Describe the curve in words: the time now, each switch of bottleneck, and the floor."""
     labels = provenance.get("job_labels", {}) if provenance else {}
 
@@ -91,11 +117,25 @@ def _summary_lines(workflow, segments, *, provenance=None, report_path=None, mar
         return "under 0.001 s" if exact < 1 else f"about {format_seconds(exact)}"
 
     current = segments[-1]
+    baseline = current.fixed_ms + current.targeted_ms
     targets = [job_label(job.id) for job in workflow.jobs if job.target]
-    lines = [
-        f"Modeled pipeline time: {duration(current.fixed_ms + current.targeted_ms)}. Limited by: {chain(current)}",
-    ]
-    if provenance is not None:
+    gate = job_label(finish_at) if finish_at is not None else None
+    lines = []
+    if factor is not None:
+        retained = 1 / Fraction(factor)
+        # At a switch, select the path that stays critical with further speedup.
+        scenario = next(segment for segment in segments if segment.lo <= retained <= segment.hi)
+        estimate = scenario.fixed_ms + retained * scenario.targeted_ms
+        destination = f" to {gate}" if gate is not None else ""
+        lines.append(
+            f"At {factor:f}x speedup: {duration(estimate)}{destination}, "
+            f"saving {duration(baseline - estimate)}. Limited by: {chain(scenario)}"
+        )
+        if markdown:
+            lines.append("")
+    modeled = f"Modeled time to {gate}" if gate is not None else "Modeled pipeline time"
+    lines.append(f"{modeled}: {duration(baseline)}. Limited by: {chain(current)}")
+    if provenance is not None and "observed_span_ms" in provenance:
         if markdown:
             lines.append("")
         lines.append(f"Observed job span: {duration(provenance['observed_span_ms'])} (first job start to last job finish).")
@@ -103,6 +143,9 @@ def _summary_lines(workflow, segments, *, provenance=None, report_path=None, mar
         lines.append(f"Open report: {report_path}")
     lines.append("")
     lines.append(f"Target jobs: {', '.join(targets) if targets else 'none'}")
+    if not details and (factor is not None or finish_at is not None):
+        return lines
+
     switches = [(upper.lo, upper, lower) for lower, upper in zip(segments, segments[1:]) if upper.lo > 0]
     if switches:
         switches.reverse()
@@ -110,7 +153,8 @@ def _summary_lines(workflow, segments, *, provenance=None, report_path=None, mar
             (speedup(1 / x), duration(upper.fixed_ms + x * upper.targeted_ms), chain(lower))
             for x, upper, lower in switches
         ]
-        header = ("Speedup of target jobs", "Pipeline time", "Then limited by")
+        time_label = "Gate time" if gate is not None else "Pipeline time"
+        header = ("Speedup of target jobs", time_label, "Then limited by")
         lines.append("")
         if markdown:
             for row in (header, ("---", "---", "---"), *rows):
@@ -123,21 +167,29 @@ def _summary_lines(workflow, segments, *, provenance=None, report_path=None, mar
             lines.extend(("", "Some switches round to the same speedup. Use --details for exact values."))
     lines.append("")
     floor = format_seconds(segments[0].fixed_ms)
+    subject = "gate time" if gate is not None else "pipeline"
     if segments[0].targeted_ms == 0 and len(segments) > 1:
-        lines.append(f"Beyond that the target jobs no longer matter: the pipeline stays at {floor}.")
+        lines.append(f"Beyond that the target jobs no longer matter: the {subject} stays at {floor}.")
     elif segments[0].targeted_ms == 0:
-        lines.append(f"The pipeline stays at {floor} at every speedup.")
+        lines.append(f"The {subject} stays at {floor} at every speedup.")
     else:
-        lines.append(f"With unlimited speedup the pipeline approaches {floor}.")
+        lines.append(f"With unlimited speedup the {subject} approaches {floor}.")
     return lines
 
 
-def _generate(workflow, output: Path, title: str, input_paths=(), *, provenance=None, markdown=False, details=False):
+def _generate(
+    workflow, output: Path, title: str, input_paths=(), *, provenance=None, markdown=False, details=False,
+    factor=None, finish_at=None,
+):
     segments = sweep(workflow)
     verify(workflow, segments)
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
-    if provenance is not None and Fraction(provenance["observed_span_ms"]) < baseline:
+    observed = (provenance or {}).get("observed_span_ms")
+    if observed is not None and Fraction(observed) < baseline:
         raise ValueError("the observed span is below the modeled baseline")
+    if finish_at is not None:
+        label = (provenance or {}).get("job_labels", {}).get(finish_at, finish_at)
+        title = f"{title} to {' '.join(label.splitlines())}"
     report_path = output / "report.html"
     report = make_html(workflow, segments, title, provenance=provenance)
     if details:
@@ -153,6 +205,7 @@ def _generate(workflow, output: Path, title: str, input_paths=(), *, provenance=
 
     for line in _summary_lines(
         workflow, segments, provenance=provenance, report_path=report_path, markdown=markdown, details=details,
+        factor=factor, finish_at=finish_at,
     ):
         print(line)
     if details:
@@ -179,6 +232,8 @@ def _parser():
     analyze.add_argument("--title", default="Workflow speedup")
     analyze.add_argument("--provenance", type=Path, help=argparse.SUPPRESS)
     analyze.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
+    analyze.add_argument("--speedup", metavar="X", type=_speedup_factor, help="estimate a decimal target speedup of at least 1")
+    analyze.add_argument("--finish-at", metavar="JOB", help="model completion of this job and its prerequisites")
     analyze.add_argument("--details", action="store_true", help="show exact ratios and save a verifiable snapshot")
 
     draft = commands.add_parser("draft-actions-plan", help="draft job names and IDs from an archived attempt")
@@ -325,9 +380,15 @@ def main(argv=None) -> int:
             if arguments.provenance is not None:
                 inputs.append(arguments.provenance)
                 metadata = parse_actions_provenance(workflow, read_json(arguments.provenance))
+            if arguments.finish_at is not None:
+                workflow = _finish_at_workflow(workflow, arguments.finish_at, workflow_path)
+                if metadata is not None:
+                    # The sidecar measures the full run, with no per-job timestamps.
+                    metadata.pop("observed_span_ms")
             _generate(
                 workflow, arguments.output_dir, arguments.title, inputs,
                 provenance=metadata, markdown=arguments.format == "markdown", details=arguments.details,
+                factor=arguments.speedup, finish_at=arguments.finish_at,
             )
     except (ValueError, OSError, RecursionError) as exc:
         print(f"gatecurve: error: {exc}", file=sys.stderr)

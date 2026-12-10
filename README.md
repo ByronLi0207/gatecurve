@@ -82,6 +82,24 @@ Beyond that the target jobs no longer matter: the pipeline stays at 612.5 s.
 
 Paste the Markdown into a pull request or ticket. Switch ratios are rounded by default. Open `out/report.html` to explore the result.
 
+## Estimate a speedup at a release gate
+
+Use `--speedup X` with a decimal factor of at least 1 for all jobs marked as targets. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON. Add `--details` for switch points and a saved calculation.
+
+Run from the cloned repository root with the [synthetic release workflow](examples/release-gate.csv).
+
+```sh
+gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown
+```
+
+```text
+At 1.25x speedup: 1,247 s to `release-gate`, saving 155 s. Limited by: `checkout` > `compatibility-test` > `release-gate`
+
+Modeled time to `release-gate`: 1,402 s. Limited by: `checkout` > `build-release` > `package-smoke` > `release-gate`
+
+Target jobs: `build-release`
+```
+
 ## From a GitHub Actions run
 
 ```sh
