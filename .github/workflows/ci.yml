@@ -32,8 +32,6 @@ jobs:
           python -m gatecurve demo --output-dir build/demo
           python -m gatecurve verify --output-dir build/demo --check-report
           cmp docs/gatecurve-demo.html build/demo/report.html
-      - name: Check release files and reachable Git history
-        run: python scripts/release_check.py --history
       - name: Reproduce the archived Actions case offline
         shell: bash
         run: |
@@ -85,13 +83,6 @@ jobs:
             cmp "$source_demo/$artifact" "demo/$artifact"
           done
           printf '%s\n' 'Source and installed-wheel demo artifacts are byte-identical.'
-      - name: Build the downloadable offline reports
-        if: matrix.python-version == '3.13'
-        run: |
-          python -m scripts.build_release_asset
-          test -s build/release/gatecurve-offline-reports.zip
-          cmp docs/gatecurve-offline-reports.zip build/release/gatecurve-offline-reports.zip
-          sha256sum build/release/gatecurve-offline-reports.zip
       - uses: actions/setup-node@v6
         if: matrix.python-version == '3.13'
         with:

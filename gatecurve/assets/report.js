@@ -161,26 +161,26 @@ function drawCurve() {
   ctx.textBaseline = "middle";
   for (const { offset, label } of yTicks) {
     const py = y(offset);
-    ctx.strokeStyle = "#354154";
+    ctx.strokeStyle = "#d9d9d9";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(left, py);
     ctx.lineTo(right, py);
     ctx.stroke();
     ctx.textAlign = "right";
-    ctx.fillStyle = "#b3bed1";
+    ctx.fillStyle = "#555555";
     ctx.fillText(label, left - 8, py);
   }
 
   for (const value of [1, 0.75, 0.5, 0.25, 0]) {
     const px = x(value);
-    ctx.strokeStyle = "#2c3749";
+    ctx.strokeStyle = "#e6e6e6";
     ctx.beginPath();
     ctx.moveTo(px, top);
     ctx.lineTo(px, bottom);
     ctx.stroke();
     ctx.textAlign = "center";
-    ctx.fillStyle = "#b3bed1";
+    ctx.fillStyle = "#555555";
     ctx.fillText(value * 100 + "%", px, bottom + 14);
   }
 
@@ -189,7 +189,7 @@ function drawCurve() {
     const a = at(segment, segment.hi);
     const b = at(segment, segment.lo);
     const gradient = ctx.createLinearGradient(0, top, 0, bottom);
-    gradient.addColorStop(0, segment.color + "40");
+    gradient.addColorStop(0, segment.color + "22");
     gradient.addColorStop(1, segment.color + "05");
     ctx.fillStyle = gradient;
     ctx.beginPath();
@@ -213,9 +213,9 @@ function drawCurve() {
     const [px, py] = at(segment, segment.lo);
     ctx.beginPath();
     ctx.arc(px, py, 4.7, 0, 2 * Math.PI);
-    ctx.fillStyle = "#10141c";
+    ctx.fillStyle = "#ffffff";
     ctx.fill();
-    ctx.strokeStyle = "#e5edf8";
+    ctx.strokeStyle = "#333333";
     ctx.lineWidth = 1.8;
     ctx.stroke();
   }
@@ -228,10 +228,10 @@ function drawCurve() {
     if (bx - ax < badgeWidth + 8) continue;
     const cx = (ax + bx) / 2;
     const cy = Math.max(8, (ay + by) / 2 - 15);
-    ctx.fillStyle = "#10141c";
+    ctx.fillStyle = "#ffffff";
     ctx.fillRect(cx - badgeWidth / 2, cy - 7, badgeWidth, 14);
     ctx.textAlign = "center";
-    ctx.fillStyle = "#f7f9fb";
+    ctx.fillStyle = "#111111";
     ctx.fillText(label, cx, cy);
   }
 
@@ -241,16 +241,16 @@ function drawCurve() {
   ctx.setLineDash([3, 4]);
   ctx.moveTo(px, py + 8);
   ctx.lineTo(px, bottom);
-  ctx.strokeStyle = "#d6e2f2";
+  ctx.strokeStyle = "#555555";
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.setLineDash([]);
 
   ctx.beginPath();
   ctx.arc(px, py, 9, 0, 2 * Math.PI);
-  ctx.fillStyle = "#131c27";
+  ctx.fillStyle = "#ffffff";
   ctx.fill();
-  ctx.strokeStyle = "#f7f9fb";
+  ctx.strokeStyle = "#111111";
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.beginPath();

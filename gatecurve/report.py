@@ -8,7 +8,7 @@ from string import Template
 
 from .core import Segment, Workflow
 
-COLORS = ("#42dcc8", "#ffb16c", "#b9a0fb", "#7daeff", "#eb93bc", "#d2d880")
+COLORS = ("#1f5fa8", "#c9781e", "#2e7d5b", "#a0398f", "#6b6b6b", "#b3261e")
 INLINE_PATH_LIMIT = 32
 
 

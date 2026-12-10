@@ -56,6 +56,42 @@ def _write(path: Path, content: str, *, overwrite: bool = True) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _summary_lines(workflow, segments):
+    """Describe the curve in words: the time now, each switch of bottleneck, and the floor."""
+    def chain(segment):
+        return " > ".join(segment.path)
+
+    def speedup(fraction):
+        factor = 1 / fraction
+        return f"{factor.numerator}x" if factor.denominator == 1 else f"{float(factor):.2f}x"
+
+    def duration(segment, fraction):
+        return format_seconds(segment.fixed_ms + fraction * segment.targeted_ms)
+
+    current = segments[-1]
+    targets = [job.id for job in workflow.jobs if job.target]
+    lines = [
+        f"Pipeline time now: {duration(current, 1)}. Limited by: {chain(current)}",
+        f"Target jobs: {', '.join(targets) if targets else 'none'}",
+    ]
+    switches = [(upper.lo, upper, lower) for lower, upper in zip(segments, segments[1:]) if upper.lo > 0]
+    if switches:
+        rows = [(speedup(x), duration(upper, x), chain(lower)) for x, upper, lower in reversed(switches)]
+        header = ("Speedup of target jobs", "Pipeline time", "Then limited by")
+        widths = [max(len(header[i]), *(len(row[i]) for row in rows)) for i in range(2)]
+        lines.append("")
+        lines.append("  ".join((header[0].ljust(widths[0]), header[1].ljust(widths[1]), header[2])))
+        lines.extend("  ".join((row[0].ljust(widths[0]), row[1].ljust(widths[1]), row[2])) for row in rows)
+    floor = format_seconds(segments[0].fixed_ms)
+    if segments[0].targeted_ms == 0 and len(segments) > 1:
+        lines.append(f"Beyond that the target jobs no longer matter: the pipeline stays at {floor}.")
+    elif segments[0].targeted_ms == 0:
+        lines.append(f"The target jobs are not on the limiting path: the pipeline stays at {floor}.")
+    else:
+        lines.append(f"With unlimited speedup the pipeline approaches {floor}.")
+    return lines
+
+
 def _generate(workflow, output: Path, title: str, input_paths=(), include_workflow=False, provenance=None):
     segments = sweep(workflow)
     verify(workflow, segments)
@@ -73,11 +109,9 @@ def _generate(workflow, output: Path, title: str, input_paths=(), include_workfl
         aliases += ("workflow.json",)
     generation = publish(output, artifacts, input_paths, kind=ANALYSIS, aliases=aliases)
 
-    floor = segments[0].fixed_ms
-    print(f"Modeled baseline {format_seconds(baseline)}  |  Zero-time limit {format_seconds(floor)}")
-    segment_label = "segment" if len(segments) == 1 else "segments"
-    switch_label = "switch" if len(segments) == 2 else "switches"
-    print(f"{len(segments)} path {segment_label}  |  {len(segments) - 1} interior {switch_label}")
+    for line in _summary_lines(workflow, segments):
+        print(line)
+    print()
     print(f"Report       {generation / 'report.html'}")
     print(f"Workflow     {generation / 'workflow.json'}")
     print(f"Certificate  {generation / 'certificate.json'}")
