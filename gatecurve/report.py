@@ -77,6 +77,18 @@ def _switch_label(point: Fraction) -> str:
     return f"{point} remaining · {1 / point}× speedup"
 
 
+def _selection_label(point: Fraction, speedup: str, slider_value: int) -> str:
+    percent = point * 100
+    hundredths = int(percent * 100 + Fraction(1, 2))
+    whole, decimal = divmod(hundredths, 100)
+    shown = f"{whole}.{decimal:02d}".rstrip("0").rstrip(".")
+    prefix = "" if hundredths == percent * 100 else "≈ "
+    setting = f"{prefix}{shown}% remaining · {speedup}× speedup"
+    if point != Fraction(slider_value, 1000):
+        setting += f" · exact {point}"
+    return setting
+
+
 def _floor_setting(segment: Segment) -> tuple[str, str]:
     if segment.targeted_ms:
         return "Reached only when the selected jobs take zero time.", ""
@@ -108,10 +120,11 @@ def _switch_picker(points: list[Fraction], selected: Fraction) -> str:
     )
 
 
-def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, provenance=None) -> str:
+def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, provenance=None, *, speedup=None) -> str:
     assets = files("gatecurve").joinpath("assets")
     chart_segments = list(reversed(segments))
-    selected = Fraction(1, 2)
+    selected = Fraction(1, 2) if speedup is None else 1 / Fraction(speedup)
+    slider_value = int(1000 * selected + Fraction(1, 2))
     active_index = next(index for index, segment in enumerate(chart_segments) if segment.lo <= selected <= segment.hi)
     active = chart_segments[active_index]
     tied = chart_segments[active_index + 1] if active.lo == selected else None
@@ -167,6 +180,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
             "jobs": job_data,
             "path_prefix": path_prefix,
             "inline_path_limit": INLINE_PATH_LIMIT,
+            "initial_selection": str(selected),
             "baseline": str(baseline),
             "floor": str(segments[0].fixed_ms),
         },
@@ -175,6 +189,12 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
     ).replace("<", "\\u003c")
     switch_count = len(segments) - 1
     switch_points = [segment.lo for segment in chart_segments[:-1]]
+    speedup_text = "2" if speedup is None else f"{speedup:f}"
+    selected_setting = (
+        _switch_label(selected)
+        if selected in switch_points
+        else _selection_label(selected, speedup_text, slider_value)
+    )
 
     archive_source = observed_span = ""
     if provenance is not None:
@@ -224,7 +244,10 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         tied_summary=html.escape(_path_summary(tied.path)) if long_tied else "",
         tied_summary_hidden="" if long_tied else " hidden",
         long_path_note_hidden="" if any(len(segment.path) > INLINE_PATH_LIMIT for segment in segments) else " hidden",
-        selected_setting=_switch_label(selected) if selected in switch_points else "50% remaining · 2× speedup",
+        selected_setting=selected_setting,
+        slider_value=slider_value,
+        baseline_pressed=str(selected == 1).lower(),
+        double_pressed=str(selected == Fraction(1, 2)).lower(),
         switch_picker=_switch_picker(switch_points, selected),
         table="\n".join(table_rows),
     )

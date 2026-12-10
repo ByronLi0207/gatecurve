@@ -1,6 +1,7 @@
 """Run the supported entry point as a separate process."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -95,6 +96,45 @@ def test_analyze_combines_speedup_and_finish_at_against_manual_path_sums(tmp_pat
     )
     assert f"Modeled time to {finish}: {baseline} s. Limited by: {checkout} > {build} > {finish}" in result.stdout
     assert "scan" not in result.stdout and "publish" not in result.stdout
+
+
+@pytest.mark.parametrize(("factor", "retained", "slider", "setting", "duration", "saved", "build_time"), [
+    ("1.25", "4/5", "800", "80% remaining · 1.25× speedup", "647 s", "108 s", "432 s"),
+    ("1.5", "2/3", "667", "≈ 66.67% remaining · 1.5× speedup · exact 2/3", "575 s", "180 s", "360 s"),
+])
+def test_analyze_report_starts_at_the_exact_requested_speedup(
+    tmp_path, factor, retained, slider, setting, duration, saved, build_time,
+):
+    source = tmp_path / "registry-release.csv"
+    source.write_text(
+        "id,duration_s,needs,target\n"
+        "checkout,15,,false\n"
+        "container-build,540,checkout,true\n"
+        "unit-tests,165,container-build,false\n"
+        "image-policy,480,checkout,false\n"
+        "sign-image,35,unit-tests;image-policy,false\n"
+        "nightly-browser,1020,checkout,false\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "sign-off"
+    result = run("analyze", source, "--speedup", factor, "--finish-at", "sign-image", "--output-dir", output)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == (
+        f"At {factor}x speedup: {duration} to sign-image, saving {saved}. "
+        "Limited by: checkout > container-build > unit-tests > sign-image"
+    )
+
+    report = (output / "report.html").read_text(encoding="utf-8")
+    assert f'id="current">{duration}</strong>' in report
+    assert f'id="savings">{saved} saved against baseline</span>' in report
+    assert f'id="fraction" for="factor">{setting}</output>' in report
+    assert f'id="factor" type="range" min="0" max="1000" value="{slider}"' in report
+    assert 'data-point="1/2" aria-pressed="false"' in report
+    primary = re.search(r'<ol class="path" id="path">(.*?)</ol>', report, re.DOTALL)[1]
+    assert re.findall(r'<li><span>([^<]+)', primary) == ["checkout", "container-build", "unit-tests", "sign-image"]
+    assert f"<strong>{build_time}</strong>" in primary
+    payload = json.loads(re.search(r'<script id="gatecurve-data" type="application/json">(.*?)</script>', report)[1])
+    assert payload["initial_selection"] == retained
 
 
 @pytest.mark.parametrize("factor", ["0", "0.999", "nan", "inf", "1.25x"])

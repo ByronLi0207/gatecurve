@@ -1,6 +1,9 @@
 """Exercise the spreadsheet-to-Markdown workflow through the CLI."""
 
 import json
+import re
+import shlex
+import shutil
 import subprocess
 import sys
 from fractions import Fraction
@@ -8,6 +11,8 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
+
+from gatecurve.cli import main
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +26,20 @@ def run(*args):
         text=True,
         check=False,
     )
+
+
+def test_readme_timing_command_runs_with_linked_input(tmp_path, monkeypatch, capsys):
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    row = next(line for line in readme.splitlines() if "`gatecurve analyze release-workflow.csv " in line)
+    source = re.search(r"\]\(([^)]+\.csv)\)", row)
+    assert source is not None, "Link the input CSV in the same row as the command."
+    shutil.copyfile(ROOT / source[1], tmp_path / "release-workflow.csv")
+
+    monkeypatch.chdir(tmp_path)
+    command = shlex.split(row.split("`")[1])
+    assert main(command[1:]) == 0
+    assert capsys.readouterr().out.startswith("Modeled pipeline time: 1,415.5 s.")
+    assert (tmp_path / "out" / "report.html").is_file()
 
 
 def test_release_csv_markdown_matches_exhaustive_path_envelope(tmp_path):

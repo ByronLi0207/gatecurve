@@ -22,7 +22,7 @@ Speedup of target jobs  Pipeline time  Then limited by
 Beyond that the target jobs no longer matter: the pipeline stays at 200 s.
 ```
 
-![The report for the built-in example: pipeline duration against the remaining share of the target jobs' time, with the critical path at the selected speedup.](gatecurve-report.png)
+![The built-in example report at its 350-second baseline.](gatecurve-report.png)
 
 ## Analyze a timing spreadsheet
 
@@ -48,9 +48,16 @@ Paste the Markdown into a pull request or ticket. Switch ratios are rounded by d
 
 ## Estimate a speedup at a release gate
 
-Use `--speedup X` with a decimal factor of at least 1 for all jobs marked as targets. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON. Add `--details` for switch points and a saved calculation.
+Use `--speedup X` with a decimal factor of at least 1 for all jobs marked as targets. The HTML report opens at that factor. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON. Add `--details` for switch points and a saved calculation.
 
-Run from the cloned repository root with the [synthetic release workflow](../examples/release-gate.csv).
+The [synthetic release workflow](../examples/release-gate.csv) is in the repository checkout. If you only installed the package, clone the repository first.
+
+```sh
+git clone https://github.com/ByronLi0207/gatecurve
+cd gatecurve
+```
+
+Run from the checkout root.
 
 ```sh
 gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown

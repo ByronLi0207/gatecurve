@@ -42,31 +42,21 @@ Target jobs: build
 With unlimited speedup the pipeline approaches 150 s.
 ```
 
-The current finish time is 450 seconds, set by the build, test, and deploy jobs.
 The estimate speeds up only the build. Even an instant build leaves 150 seconds of work.
 Open the HTML report to explore times for other speedups.
+
+<img src="docs/quickstart-report.png" alt="The four-job report at its 450-second baseline, limited by build, test, and deploy." width="680">
 
 ## More commands
 
 | Task | Command | Guide |
 | --- | --- | --- |
 | Try the built-in example | `gatecurve demo` | [Built-in example](docs/usage.md#try-the-built-in-example) |
-| Share results from a timing spreadsheet | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` | [Timing spreadsheet](docs/usage.md#analyze-a-timing-spreadsheet) |
-| Estimate when a release gate will finish | `gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown` | [Release gate](docs/usage.md#estimate-a-speedup-at-a-release-gate) |
-| Save a calculation for later checks | `gatecurve analyze workflow.json --output-dir out --details` | [Saved calculation](docs/method.md#verify-a-report) |
-| Keep the exact switch ratios for the demo | `gatecurve demo --details` | [Published snapshot](docs/method.md#read-a-published-snapshot) |
-| Check a calculation and its HTML report | `gatecurve verify --output-dir out --check-report` | [Report check](docs/method.md#verify-a-report) |
-| Set up public Actions capture | `pip install 'gatecurve[actions] @ git+https://github.com/ByronLi0207/gatecurve'` | [Actions setup](docs/actions.md#capture-a-public-run) |
-| Capture job times from a public run | `gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir build/actions-capture` | [Public run](docs/actions.md#capture-a-public-run) |
-| Draft a dependency plan from an archive | `gatecurve draft-actions-plan capture.json --workflow workflow.yml --output plan-new.json` | [Plan review](docs/actions.md#review-the-expanded-plan) |
-| Replace a draft plan | `gatecurve draft-actions-plan capture.json --workflow workflow.yml --output plan-new.json --force` | [Plan review](docs/actions.md#review-the-expanded-plan) |
-| Turn archived job times into workflow input | `gatecurve import-actions plan.json capture.json --output workflow.json --provenance-output provenance.json` | [Actions import](docs/actions.md#import-and-verify) |
-| Compare an archived run with the model | `gatecurve analyze workflow.json --provenance provenance.json --output-dir analysis` | [Actions report](docs/actions.md#import-and-verify) |
-| Replay the archived Black run offline | `gatecurve analyze build/black-input/workflow.json --output-dir build/black --provenance build/black-input/provenance.json --title "Black CI on Windows ARM"` | [Black replay](examples/real-actions/README.md#reproduce-offline) |
-| Measure the model and report on large inputs | `python -m scripts.benchmark` | [Scale checks](docs/method.md#reproducible-scale-checks) |
-| Measure an entire CLI run | `python -m scripts.benchmark --cli-scale build/scale` | [Scale checks](docs/method.md#reproducible-scale-checks) |
+| Share results from a timing spreadsheet | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` | Save [release-workflow.csv](examples/release-workflow.csv) in your working directory. [Timing spreadsheet](docs/usage.md#analyze-a-timing-spreadsheet) |
+| Estimate when a release gate will finish | `gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown` | Run from the repository checkout root. [Release gate](docs/usage.md#estimate-a-speedup-at-a-release-gate) |
+| Replay the archived Black run offline | Follow the [offline replay steps](examples/real-actions/README.md#reproduce-offline). | Run from the repository checkout root. |
 
-Run the draft, replace, import, and compare commands from `build/actions-capture`.
+See the guides to [public Actions capture](docs/actions.md) and [report verification and scale checks](docs/method.md).
 
 ## Input format
 

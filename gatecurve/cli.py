@@ -191,7 +191,7 @@ def _generate(
         label = (provenance or {}).get("job_labels", {}).get(finish_at, finish_at)
         title = f"{title} to {' '.join(label.splitlines())}"
     report_path = output / "report.html"
-    report = make_html(workflow, segments, title, provenance=provenance)
+    report = make_html(workflow, segments, title, provenance=provenance, speedup=factor)
     if details:
         artifacts = {
             "certificate.json": json_text(certificate_data(workflow, segments)),

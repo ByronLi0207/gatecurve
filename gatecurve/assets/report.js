@@ -3,6 +3,7 @@
 const data = JSON.parse(document.getElementById("gatecurve-data").textContent);
 const canvas = document.getElementById("curve");
 const slider = document.getElementById("factor");
+const fractionOutput = document.getElementById("fraction");
 const presets = document.getElementById("presets");
 const switchPicker = document.getElementById("switch-point");
 const primaryPath = {
@@ -47,7 +48,12 @@ function compare([a, b], [c, d]) {
 }
 
 function approximate([a, b]) {
-  return Number(a) / Number(b);
+  const numerator = Number(a);
+  const denominator = Number(b);
+  if (Number.isFinite(numerator) && Number.isFinite(denominator)) return numerator / denominator;
+  // An exact CLI decimal may have too many digits to convert either term directly.
+  const scale = 1_000_000_000_000n;
+  return Number(a * scale / b) / Number(scale);
 }
 
 function fractionText([a, b]) {
@@ -92,7 +98,9 @@ const segments = data.segments.map((segment) => ({
 const presetButtons = new Map(Array.from(presets.querySelectorAll("button"), (button) => [button.dataset.point, button]));
 const intervalButtons = Array.from(document.querySelectorAll("button[data-segment]"));
 const intervalRows = intervalButtons.map((button) => button.closest("tr"));
-let selected = [1n, 2n];
+const initialSelection = parseFraction(data.initial_selection);
+const initialSetting = fractionOutput.textContent;
+let selected = initialSelection;
 let activeIndex = -1;
 let tiedIndex = -1;
 let activePreset = presets.querySelector('[aria-pressed="true"]');
@@ -361,18 +369,20 @@ function update(point) {
   setText(document.getElementById("current"), modeled);
   setText(document.getElementById("savings"), savings + " saved against baseline");
 
-  const rangeValue = String(Math.round(1000 * approximate(point)));
+  const rangeValue = String((2000n * a + b) / (2n * b));
   const isSwitch = activeIndex + 1 < segments.length && compare(active.lo, point) === 0;
   const switchValue = isSwitch ? fractionText(point) : "";
   let setting;
-  if (isSwitch) {
+  if (initial || compare(point, initialSelection) === 0) {
+    setting = initialSetting;
+  } else if (isSwitch) {
     setting = switchValue + " remaining · " + fractionText([b, a]) + "× speedup";
   } else {
     setting = ratioLabel(100n * a, b) + "% remaining";
     if (a !== 0n) setting += " · " + ratioLabel(b, a) + "× speedup";
     if (compare(point, [BigInt(rangeValue), 1000n]) !== 0) setting += " · exact " + fractionText(point);
   }
-  setText(document.getElementById("fraction"), setting);
+  setText(fractionOutput, setting);
   if (slider.value !== rangeValue) slider.value = rangeValue;
   if (slider.getAttribute("aria-valuetext") !== setting) slider.setAttribute("aria-valuetext", setting);
 

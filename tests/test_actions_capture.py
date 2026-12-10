@@ -1,10 +1,13 @@
+from email.message import Message
 import io
 import json
 import sys
+from urllib.error import HTTPError
 
 import pytest
 
 from gatecurve import actions_capture
+from gatecurve.cli import main
 
 
 _REPOSITORY = "sample/project"
@@ -92,6 +95,53 @@ def test_public_capture_reuses_cached_responses_and_reduces_job_fields(tmp_path,
     assert sleeps == [1, 1]
     assert actions_capture.capture_public_attempt(repo, 12, 2, tmp_path) == first
     assert calls == list(expected)
+
+
+@pytest.mark.parametrize(("status", "reason", "headers", "message", "retry"), [
+    (
+        403, "rate limit exceeded",
+        {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1796918400"},
+        "API rate limit exceeded.",
+        "Retry after 2026-12-10 16:00:00 UTC.",
+    ),
+    (
+        429, "Too Many Requests", {"Retry-After": "120"},
+        "You have exceeded a secondary rate limit.",
+        "Retry after 120 seconds.",
+    ),
+    (
+        403, "Forbidden", {"x-ratelimit-remaining": "59"},
+        "You have exceeded a secondary rate limit.",
+        "Wait at least 60 seconds before retrying.",
+    ),
+    (403, "Forbidden", {"x-ratelimit-remaining": "59"}, "Access denied.", None),
+])
+def test_capture_cli_explains_how_to_recover_from_rate_limits(
+    tmp_path, monkeypatch, capsys, status, reason, headers, message, retry,
+):
+    response_headers = Message()
+    for name, value in headers.items():
+        response_headers[name] = value
+
+    def fetch(request, *, timeout):
+        assert request.full_url == "https://api.github.com/repos/psf/black/actions/runs/46072515738/attempts/1"
+        response = io.BytesIO(json.dumps({"message": message}).encode())
+        raise HTTPError(request.full_url, status, reason, response_headers, response)
+
+    monkeypatch.setattr(actions_capture, "urlopen", fetch)
+    monkeypatch.chdir(tmp_path)
+    assert main(["capture-actions-plan", "psf/black", "46072515738", "1",
+                 "--output-dir", "build/actions-capture"]) == 2
+
+    error = capsys.readouterr().err
+    offline = "https://github.com/ByronLi0207/gatecurve/blob/main/examples/real-actions/README.md#reproduce-offline"
+    assert error.startswith(f"gatecurve: error: public capture request failed for run.json: {reason}")
+    if retry is None:
+        assert error == "gatecurve: error: public capture request failed for run.json: Forbidden\n"
+    else:
+        assert retry in error
+        assert offline in error
+    assert not list(tmp_path.rglob("run.json"))
 
 
 @pytest.mark.parametrize("bad_response", [

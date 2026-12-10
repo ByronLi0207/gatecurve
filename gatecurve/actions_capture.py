@@ -1,12 +1,14 @@
 """Capture public Actions timing and its commit-pinned workflow."""
 
+from datetime import datetime, timezone
 from hashlib import sha256
+from http.client import HTTPException
 import json
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .actions import _read_archive
@@ -101,6 +103,32 @@ def _jobs_page(data, page, run_id, attempt, count_from_first_page, seen_ids, see
     return {"total_count": count, "jobs": rows}
 
 
+def _rate_limit_retry(error: HTTPError):
+    if error.code not in {403, 429}:
+        return None
+    headers = error.headers or {}
+    retry_after = headers.get("Retry-After", "").strip()
+    if retry_after.isascii() and retry_after.isdecimal():
+        return f"Retry after {retry_after} seconds."
+    if headers.get("X-RateLimit-Remaining") == "0":
+        try:
+            reset = datetime.fromtimestamp(int(headers.get("X-RateLimit-Reset", "")), timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            return "Retry after the GitHub rate limit resets."
+        return f"Retry after {reset:%Y-%m-%d %H:%M:%S} UTC."
+    if error.code == 429 or "rate limit" in str(error.reason).lower():
+        return "Wait at least 60 seconds before retrying."
+    if error.fp is not None:
+        try:
+            with error:
+                payload = json.loads(error.read(8192))
+        except (ValueError, OSError, HTTPException, RecursionError):
+            return None
+        if isinstance(payload, dict) and "rate limit" in str(payload.get("message", "")).lower():
+            return "Wait at least 60 seconds before retrying."
+    return None
+
+
 def capture_public_attempt(repository: str, run_id: int, attempt: int, directory: Path):
     """Return the workflow bytes, reduced timings and source metadata."""
     if not _REPOSITORY.fullmatch(repository) or repository.rsplit("/", 1)[-1] in {".", ".."}:
@@ -129,7 +157,14 @@ def capture_public_attempt(repository: str, run_id: int, attempt: int, directory
             with urlopen(Request(url, headers=headers), timeout=20) as response:
                 data = response.read(_DOWNLOAD_LIMIT + 1)
         except URLError as exc:
-            raise ValueError(f"public capture request failed for {name}: {exc.reason}") from exc
+            message = f"public capture request failed for {name}: {exc.reason}"
+            retry = _rate_limit_retry(exc) if isinstance(exc, HTTPError) else None
+            if retry:
+                message += (
+                    f". {retry} To replay the bundled Black run offline, see "
+                    "https://github.com/ByronLi0207/gatecurve/blob/main/examples/real-actions/README.md#reproduce-offline"
+                )
+            raise ValueError(message) from exc
         if len(data) > _DOWNLOAD_LIMIT:
             raise ValueError(f"public capture response exceeded the download limit for {name}")
         result = project(data) if project else data
