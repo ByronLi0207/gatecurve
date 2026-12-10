@@ -41,9 +41,9 @@ Open report: build/black/report.html
 Target jobs: test (3.11, windows-11-arm)
 
 Speedup of target jobs  Pipeline time  Then limited by
-1.54x                   193 s          test (3.11, windows-latest) > coveralls-finish
+about 1.54x             193 s          test (3.11, windows-latest) > coveralls-finish
 
-Beyond that the target jobs no longer matter: the pipeline stays at 193 s.
+At 139/90x speedup and above, the pipeline stays at 193 s.
 ```
 
 Open `build/black/report.html` and use the exact switch picker to see both paths at the switch. Add `--details` to the analysis command to save a certificate, then run `python -m gatecurve verify --output-dir build/black --check-report` to check the model and report.

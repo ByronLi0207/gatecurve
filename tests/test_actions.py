@@ -1,5 +1,6 @@
 from fractions import Fraction
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,64 @@ def test_import_command_identifies_a_skipped_job_and_suggests_another_attempt(tm
     assert "conclusion 'skipped'" in error
     assert "Choose an attempt where every job completed successfully" in error
     assert not output.exists()
+
+
+@pytest.mark.parametrize("alias", ["case", "hardlink"])
+def test_import_command_preserves_inputs_when_output_aliases_the_plan(tmp_path, monkeypatch, capsys, alias):
+    monkeypatch.chdir(tmp_path)
+    plan = Path("Plan.json")
+    original = json.dumps(PLAN).encode("utf-8")
+    plan.write_bytes(original)
+    Path("capture.json").write_text(json.dumps({"total_count": 2, "jobs": [LINT, TESTS]}), encoding="utf-8")
+    output = Path("PLAN.JSON" if alias == "case" else "linked-plan.json")
+    if alias == "hardlink":
+        os.link(plan, output)
+    aliases_plan = output.exists()
+
+    result = main(["import-actions", str(plan), "capture.json", "--output", str(output)])
+
+    assert plan.read_bytes() == original
+    if aliases_plan:
+        assert result == 2
+        assert output.read_bytes() == original
+        error = capsys.readouterr().err
+        assert "overwrite an input" in error
+        assert str(plan) in error and str(output) in error
+    else:
+        assert result == 0
+        assert set(read_json(output)) == {"jobs"}
+
+
+@pytest.mark.parametrize("alias", ["case", "hardlink"])
+def test_import_command_rejects_workflow_and_provenance_paths_for_the_same_file(tmp_path, monkeypatch, capsys, alias):
+    monkeypatch.chdir(tmp_path)
+    Path("plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
+    Path("capture.json").write_text(json.dumps({"total_count": 2, "jobs": [LINT, TESTS]}), encoding="utf-8")
+    output = Path("workflow.json")
+    sidecar = Path("WORKFLOW.JSON" if alias == "case" else "linked-workflow.json")
+    if alias == "hardlink":
+        output.write_bytes(b"existing")
+        os.link(output, sidecar)
+    aliases_output = alias == "hardlink" or Path("PLAN.JSON").exists()
+
+    result = main([
+        "import-actions", "plan.json", "capture.json",
+        "--output", str(output), "--provenance-output", str(sidecar),
+    ])
+
+    if aliases_output:
+        assert result == 2
+        error = capsys.readouterr().err
+        assert "same file" in error
+        assert str(output) in error and str(sidecar) in error
+        if alias == "hardlink":
+            assert output.read_bytes() == sidecar.read_bytes() == b"existing"
+        else:
+            assert not output.exists() and not sidecar.exists()
+    else:
+        assert result == 0
+        assert set(read_json(output)) == {"jobs"}
+        assert read_json(sidecar)["run_id"] == 12
 
 
 @pytest.mark.parametrize(

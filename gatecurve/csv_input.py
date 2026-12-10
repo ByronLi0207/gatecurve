@@ -9,7 +9,7 @@ from .core import Job, Workflow, _DependencyCycle, _JOB_ID, _MAX_DURATION_MS
 
 _COLUMNS = ("id", "duration_s", "needs", "target")
 _NON_UTF8 = re.compile(r"[\udc80-\udcff]")
-_SECONDS = re.compile(r"([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]+))?")
+_SECONDS = re.compile(r"([+-]?)([0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+)(?:\.([0-9]+))?")
 _TARGET = {"true": True, "false": False, "1": True, "0": False}
 
 
@@ -48,9 +48,16 @@ def _milliseconds(seconds):
         raise ValueError("missing duration. Enter nonnegative seconds, for example 1.250.")
     match = _SECONDS.fullmatch(seconds)
     if match is None:
+        if "," in seconds:
+            raise ValueError(
+                f"invalid duration {seconds!r}. Use a decimal point for decimals. "
+                "For thousands, remove the commas or use one to three digits with no leading zero "
+                "in the first group and three digits in each later group."
+            )
         raise ValueError("expected nonnegative decimal seconds with optional comma grouping")
-    whole = match[1].replace(",", "").lstrip("0")
-    fraction = (match[2] or "").rstrip("0")
+    sign, whole, fraction = match.groups()
+    whole = whole.replace(",", "").lstrip("0")
+    fraction = (fraction or "").rstrip("0")
     if len(fraction) > 3:
         raise ValueError("seconds must be a whole number of milliseconds")
     # Check length before converting an out-of-range integer.
@@ -59,7 +66,9 @@ def _milliseconds(seconds):
     if len(whole) > len(str(max_seconds)):
         raise ValueError(limit)
     milliseconds = int(whole or "0") * 1000 + int(fraction.ljust(3, "0"))
-    if milliseconds > _MAX_DURATION_MS:
+    if sign == "-":
+        milliseconds = -milliseconds
+    if not 0 <= milliseconds <= _MAX_DURATION_MS:
         raise ValueError(limit)
     return milliseconds
 

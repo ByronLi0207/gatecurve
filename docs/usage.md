@@ -15,7 +15,7 @@ Open report: build/demo/report.html
 Target jobs: compile-native, unit-tests, docs-build
 
 Speedup of target jobs  Pipeline time  Then limited by
-1.43x                   260 s          checkout > unit-tests > coverage > publish
+about 1.43x             260 s          checkout > unit-tests > coverage > publish
 2.50x                   212 s          checkout > docs-build > link-check > publish
 5x                      200 s          checkout > security-scan > publish
 
@@ -26,7 +26,7 @@ Beyond that the target jobs no longer matter: the pipeline stays at 200 s.
 
 ## Analyze a timing spreadsheet
 
-Copy [release-workflow.csv](../examples/release-workflow.csv) into your working directory. Use UTF-8, with `id,duration_s,needs,target` headers. Headers are case-insensitive and extra named columns are allowed. Separate dependencies with semicolons. Leave `needs` empty for independent jobs. Use `true` or `false` (or `1` or `0`) in `target`. Durations must be exact to the millisecond. Quote grouped durations such as `"1,204.5"`.
+Copy [release-workflow.csv](../examples/release-workflow.csv) into your working directory. Use UTF-8, with `id,duration_s,needs,target` headers. Headers are case-insensitive and extra named columns are allowed. Separate dependencies with semicolons. Leave `needs` empty for independent jobs. Use `true` or `false` (or `1` or `0`) in `target`. Durations must be exact to the millisecond. Use commas to group thousands and a decimal point for fractions, and quote values with commas, such as `"1,250.5"`.
 
 ```sh
 gatecurve analyze release-workflow.csv --format markdown --output-dir out
@@ -44,7 +44,7 @@ Target jobs: `build-linux`
 Beyond that the target jobs no longer matter: the pipeline stays at 612.5 s.
 ```
 
-Paste the Markdown into a pull request or ticket. Switch ratios are rounded by default. Open `out/report.html` to explore the result.
+Paste the Markdown into a pull request or ticket. Switch ratios marked "about" are rounded. Open `out/report.html` to explore the result.
 
 ## Estimate a speedup at a release gate
 

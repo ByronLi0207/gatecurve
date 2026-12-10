@@ -174,9 +174,37 @@ def test_csv_speedup_to_release_gate_accepts_spreadsheet_export(tmp_path):
     assert "nightly-scan" not in result.stdout
 
 
+@pytest.mark.parametrize(("duration", "half"), [
+    ("1,250", "625"),
+    ("12,480", "6,240"),
+    ("1,250.5", "625.25"),
+    ("+1,250", "625"),
+])
+def test_csv_speedup_reads_thousands_grouping(tmp_path, duration, half):
+    source = tmp_path / "local.csv"
+    source.write_text(f'id,duration_s,needs,target\nbuild,"{duration}",,true\n', encoding="utf-8")
+    output = tmp_path / "local"
+
+    result = run("analyze", source, "--speedup", "2", "--output-dir", output)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout.splitlines()[0] == f"At 2x speedup: {half} s, saving {half} s. Limited by: build"
+    assert (output / "report.html").is_file()
+
+
 @pytest.mark.parametrize(
     ("bad_duration", "hint"),
-    [("", "Enter nonnegative seconds"), ("slow", "expected nonnegative decimal seconds")],
+    [
+        ("", "Enter nonnegative seconds"),
+        ("slow", "expected nonnegative decimal seconds"),
+        ('"0,125"', "Use a decimal point"),
+        ('"01,250.5"', "no leading zero"),
+        ('"1,25"', "three digits in each later group"),
+        ('"12,34,567"', "three digits in each later group"),
+        ('"1,2500"', "three digits in each later group"),
+        ('"-1,250"', "seconds must be between 0 and"),
+    ],
 )
 def test_csv_speedup_reports_duration_cell_to_fix(tmp_path, bad_duration, hint):
     source = tmp_path / "release.csv"

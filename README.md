@@ -43,7 +43,7 @@ With unlimited speedup the pipeline approaches 150 s.
 ```
 
 The estimate speeds up only the build. Even an instant build leaves 150 seconds of work.
-Open the HTML report to explore times for other speedups.
+The HTML report opens at 2× speedup, with a modeled time of 300 seconds. Select **Baseline** to see the 450-second view below.
 
 <img src="docs/quickstart-report.png" alt="The four-job report at its 450-second baseline, limited by build, test, and deploy." width="680">
 

@@ -154,6 +154,18 @@ def test_analyze_rejects_unknown_finish_job(tmp_path, merge_workflow):
     assert not output.exists()
 
 
+@pytest.mark.parametrize(("option", "first", "second"), [
+    ("--speedup", "1.25", "2"),
+    ("--finish-at", "required-test", "publish"),
+])
+def test_analyze_rejects_repeated_scenario_option(tmp_path, merge_workflow, option, first, second):
+    output = tmp_path / "out"
+    result = run("analyze", merge_workflow, option, first, f"{option}={second}", "--output-dir", output)
+    assert result.returncode == 2
+    assert f"argument {option}:" in result.stderr and "only once" in result.stderr
+    assert not output.exists()
+
+
 def test_analyze_saves_a_verifiable_scoped_workflow(tmp_path, merge_workflow):
     output = tmp_path / "out"
     result = run(
@@ -206,6 +218,21 @@ def test_zero_duration_target_on_the_limiting_path(tmp_path):
     assert "Limited by: cache-hit" in result.stdout
     assert "The pipeline stays at 0 s at every speedup." in result.stdout
     assert run("verify", "--output-dir", output, "--check-report").returncode == 0
+
+
+@pytest.mark.parametrize("output_format", ["text", "markdown"])
+def test_analyze_marks_the_rounded_switch_and_gives_the_exact_floor_threshold(tmp_path, output_format):
+    source = tmp_path / "near.csv"
+    source.write_text(
+        "id,duration_s,needs,target\n"
+        "build-image,2000,,true\n"
+        "integration,1971,,false\n",
+        encoding="utf-8",
+    )
+    result = run("analyze", source, "--format", output_format, "--output-dir", tmp_path / "out")
+    assert result.returncode == 0, result.stderr
+    assert "about 1.01x" in result.stdout
+    assert "At 2000/1971x speedup and above, the pipeline stays at 1,971 s." in result.stdout
 
 
 def test_text_speedup_keeps_distinct_switches_near_baseline(tmp_path):

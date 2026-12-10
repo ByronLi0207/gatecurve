@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gatecurve"
 version = "0.1.0"
-description = "Exact critical-path speedup curves for dependency-constrained CI"
+description = "Estimate how much sooner CI finishes when selected jobs get faster."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"

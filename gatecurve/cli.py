@@ -67,6 +67,13 @@ def _speedup_factor(value: str) -> Decimal:
     raise argparse.ArgumentTypeError("enter a decimal factor of at least 1, such as 1.25")
 
 
+class _StoreOnce(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "use this option only once")
+        setattr(namespace, self.dest, values)
+
+
 def _finish_at_workflow(workflow: Workflow, job_id: str, source: Path) -> Workflow:
     jobs = {job.id: job for job in workflow.jobs}
     if job_id not in jobs:
@@ -106,7 +113,8 @@ def _summary_lines(
         hundredths = round(factor * 100)
         if hundredths == 100:
             return "<1.01x"
-        return f"{hundredths // 100}.{hundredths % 100:02d}x"
+        label = f"{hundredths // 100}.{hundredths % 100:02d}x"
+        return label if factor * 100 == hundredths else f"about {label}"
 
     def duration(milliseconds):
         exact = Fraction(milliseconds)
@@ -169,7 +177,11 @@ def _summary_lines(
     floor = format_seconds(segments[0].fixed_ms)
     subject = "gate time" if gate is not None else "pipeline"
     if segments[0].targeted_ms == 0 and len(segments) > 1:
-        lines.append(f"Beyond that the target jobs no longer matter: the {subject} stays at {floor}.")
+        floor_factor = 1 / segments[0].hi
+        if not details and (floor_factor * 100).denominator != 1:
+            lines.append(f"At {floor_factor}x speedup and above, the {subject} stays at {floor}.")
+        else:
+            lines.append(f"Beyond that the target jobs no longer matter: the {subject} stays at {floor}.")
     elif segments[0].targeted_ms == 0:
         lines.append(f"The {subject} stays at {floor} at every speedup.")
     else:
@@ -217,7 +229,7 @@ def _generate(
 def _parser():
     parser = argparse.ArgumentParser(
         prog="gatecurve",
-        description="Calculate exact CI speedup curves from an offline job dependency graph.",
+        description="Estimate how much sooner CI finishes when selected jobs get faster.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -232,8 +244,13 @@ def _parser():
     analyze.add_argument("--title", default="Workflow speedup")
     analyze.add_argument("--provenance", type=Path, help=argparse.SUPPRESS)
     analyze.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
-    analyze.add_argument("--speedup", metavar="X", type=_speedup_factor, help="estimate a decimal target speedup of at least 1")
-    analyze.add_argument("--finish-at", metavar="JOB", help="model completion of this job and its prerequisites")
+    analyze.add_argument(
+        "--speedup", metavar="X", type=_speedup_factor, action=_StoreOnce,
+        help="estimate a decimal target speedup of at least 1",
+    )
+    analyze.add_argument(
+        "--finish-at", metavar="JOB", action=_StoreOnce, help="model completion of this job and its prerequisites",
+    )
     analyze.add_argument("--details", action="store_true", help="show exact ratios and save a verifiable snapshot")
 
     draft = commands.add_parser("draft-actions-plan", help="draft job names and IDs from an archived attempt")
@@ -315,8 +332,8 @@ def main(argv=None) -> int:
             snapshot = arguments.output_dir
             if snapshot is not None and sidecar is not None:
                 raise ValueError("use --provenance-output with --output")
-            if output is not None and sidecar is not None and sidecar.resolve() == output.resolve():
-                raise ValueError("workflow and provenance outputs must be distinct")
+            if output is not None and sidecar is not None:
+                check_destinations([output, sidecar], [])
 
             workflow, metadata = import_actions_with_provenance(read_json(inputs[0]), read_json(inputs[1]))
             workflow_text = json_text(workflow_data(workflow))

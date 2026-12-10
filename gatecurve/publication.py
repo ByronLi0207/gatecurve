@@ -16,23 +16,44 @@ GENERATIONS = ".gatecurve-generations"
 GENERATION_PATH = re.compile(r"\.gatecurve-generations/[0-9a-f]{64}")
 ANALYSIS = "analysis"
 ACTIONS_IMPORT = "actions-import"
+_LOCK_NAME = ".gatecurve.lock"
 _SNAPSHOT_ARTIFACTS = {
     ANALYSIS: ("workflow.json", "certificate.json", "report.html"),
     ACTIONS_IMPORT: ("workflow.json", "provenance.json"),
 }
 
 
+def _same_location(first: Path, second: Path) -> bool:
+    if first.resolve() == second.resolve():
+        return True
+    try:
+        return first.samefile(second)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _output_collision(first: Path, second: Path) -> ValueError:
+    return ValueError(f"outputs {first} and {second} refer to the same file. Choose distinct output paths")
+
+
 def check_destinations(destinations, inputs):
-    protected = {path.resolve() for path in inputs}
-    if any(path.resolve() in protected for path in destinations):
-        raise ValueError("output would overwrite an input file")
-    if any(path.is_symlink() or (path.exists() and not path.is_file()) for path in destinations):
-        raise ValueError("output must be a regular file or a new path")
+    protected = tuple(inputs)
+    checked = []
+    for path in destinations:
+        for source in protected:
+            if _same_location(path, source):
+                raise ValueError(f"output {path} would overwrite an input file, {source}. Choose a different output path")
+        for previous in checked:
+            if _same_location(path, previous):
+                raise _output_collision(previous, path)
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError(f"output {path} must be a regular file or a new path")
+        checked.append(path)
 
 
 @contextmanager
 def _writer_lock(output: Path):
-    path = output / ".gatecurve.lock"
+    path = output / _LOCK_NAME
     if path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError("output lock must be a regular file")
     with path.open("a+b") as lock:
@@ -178,24 +199,46 @@ def _replace_batch(replacements, backups) -> None:
 def replace_outputs(contents: dict[Path, str], inputs) -> None:
     """Stage explicit import outputs on their respective filesystems."""
     paths = list(contents)
-    if any(path.name == ".gatecurve.lock" for path in paths):
-        raise ValueError("an output path would replace the writer lock")
+    for path in paths:
+        if _same_location(path, path.parent / _LOCK_NAME):
+            raise ValueError(f"output {path} would replace the writer lock. Choose a different output path")
     check_destinations(paths, inputs)
-    parents = sorted({path.parent.resolve() for path in paths})
-    for parent in parents:
+    parents = {}
+    directories = {}
+    for path in paths:
+        parent = path.parent.resolve()
         parent.mkdir(parents=True, exist_ok=True)
+        info = parent.stat()
+        identity = (info.st_dev, info.st_ino)
+        parents[path] = identity
+        directories[identity] = parent
 
     with ExitStack() as stack:
-        for parent in parents:
-            stack.enter_context(_writer_lock(parent))
+        # Different spellings of one directory share the same lock and stage.
+        for identity in sorted(directories):
+            stack.enter_context(_writer_lock(directories[identity]))
         check_destinations(paths, inputs)
-        stages = {parent: stack.enter_context(_staging_directory(parent)) for parent in parents}
+        stages = {}
+        for identity, parent in directories.items():
+            stage = stack.enter_context(_staging_directory(parent))
+            (stage / "new").mkdir()
+            stages[identity] = stage
         replacements = []
         backups = {}
         for index, destination in enumerate(paths):
-            stage = stages[destination.parent.resolve()]
-            source = stage / f"new-{index}"
-            source.write_bytes(contents[destination].encode("utf-8"))
+            if _same_location(destination, destination.parent / _LOCK_NAME):
+                raise ValueError(f"output {destination} would replace the writer lock. Choose a different output path")
+            stage = stages[parents[destination]]
+            # Reserve the actual filenames so the filesystem decides which names alias.
+            source = stage / "new" / destination.name
+            try:
+                with source.open("xb") as file:
+                    file.write(contents[destination].encode("utf-8"))
+            except FileExistsError:
+                for other_source, other_destination in replacements:
+                    if _same_location(source, other_source):
+                        raise _output_collision(other_destination, destination) from None
+                raise
             if destination.exists():
                 previous = stage / f"previous-{index}"
                 shutil.copy2(destination, previous)

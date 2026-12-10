@@ -20,6 +20,7 @@ def test_analyze_reads_a_spreadsheet_export(tmp_path, capsys):
         "   \r\n"
         'x,TRUE,"1,024.125",build,\r\n'
         ",false,8,scan,\r\n"
+        'archive,false,"1,024,125",archive,\r\n'
     ).encode("utf-8-sig"))
     output = tmp_path / "analysis"
 
@@ -28,6 +29,7 @@ def test_analyze_reads_a_spreadsheet_export(tmp_path, capsys):
     pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
     workflow = json.loads((output / pointer["generation"] / "workflow.json").read_text(encoding="utf-8"))
     assert workflow == {"jobs": [
+        {"id": "archive", "duration_ms": 1024125000, "needs": [], "target": False},
         {"id": "build", "duration_ms": 1024125, "needs": [], "target": True},
         {"id": "publish", "duration_ms": 4, "needs": ["build", "scan"], "target": False},
         {"id": "scan", "duration_ms": 8000, "needs": [], "target": False},

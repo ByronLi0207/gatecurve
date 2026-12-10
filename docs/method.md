@@ -108,14 +108,15 @@ python -m scripts.benchmark
 ```
 
 The script measures graph construction and validation, the sweep, certificate verification, and
-HTML rendering separately. Tests check the first two workloads' stated graph sizes, witness sizes,
-and exact intervals. The third combines a near-capacity graph with many long witnesses.
+HTML rendering separately. It also prints the current generated HTML size in bytes for each
+workload. Tests check the first two workloads' stated graph sizes, witness sizes, and exact
+intervals. The third combines a near-capacity graph with many long witnesses.
 
-| Workload | Jobs | Dependencies | Regimes | Longest witness | Construct | Sweep | Verify | Render | Python peak | HTML bytes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.244 s | 0.187 s | 0.044 s | 0.046 s | 23.72 MiB | 502,651 |
-| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.140 s | 0.068 s | 0.005 s | 0.98 MiB | 104,082 |
-| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.067 s | 0.638 s | 0.345 s | 0.039 s | 12.00 MiB | 563,030 |
+| Workload | Jobs | Dependencies | Regimes | Longest witness | Construct | Sweep | Verify | Render | Python peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.244 s | 0.187 s | 0.044 s | 0.046 s | 23.72 MiB |
+| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.140 s | 0.068 s | 0.005 s | 0.98 MiB |
+| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.067 s | 0.638 s | 0.345 s | 0.039 s | 12.00 MiB |
 
 A local run on Apple arm64 with CPython 3.9.6 supplied these measurements. Timings and peak
 allocations vary by run. All timings include allocation tracing. The peak covers traced Python
