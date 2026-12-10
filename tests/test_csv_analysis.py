@@ -24,11 +24,11 @@ def run(*args):
 def test_release_csv_markdown_matches_exhaustive_path_envelope(tmp_path):
     source = ROOT / "examples" / "release-workflow.csv"
     output = tmp_path / "release-analysis"
-    result = run("analyze", source, "--format", "markdown", "--output-dir", output)
+    result = run("analyze", source, "--format", "markdown", "--output-dir", output, "--details")
     assert result.returncode == 0, result.stderr
     assert str(output) not in result.stdout
     assert result.stdout.splitlines() == [
-        "Pipeline time now: 1,415.5 s. Limited by: `checkout` > `build-linux` > `integration` > `publish`",
+        "Modeled pipeline time: 1,415.5 s. Limited by: `checkout` > `build-linux` > `integration` > `publish`",
         "",
         "Target jobs: `build-linux`",
         "",
@@ -83,7 +83,8 @@ def test_release_csv_markdown_matches_exhaustive_path_envelope(tmp_path):
                 "targeted_ms": targeted, "path": list(path),
             })
 
-    certificate = json.loads((output / "certificate.json").read_text(encoding="utf-8"))
+    generation = json.loads((output / "current.json").read_text(encoding="utf-8"))["generation"]
+    certificate = json.loads((output / generation / "certificate.json").read_text(encoding="utf-8"))
     assert certificate["segments"] == expected
     switch = Fraction(expected[-1]["lo"])
     assert 1 / switch == 3
@@ -105,7 +106,7 @@ def test_markdown_distinguishes_nearby_switches_and_preserves_exact_time(tmp_pat
         "fast,400000000.004,,true\n",
         encoding="utf-8",
     )
-    result = run("analyze", source, "--format", "markdown", "--output-dir", tmp_path / "out")
+    result = run("analyze", source, "--format", "markdown", "--output-dir", tmp_path / "out", "--details")
     assert result.returncode == 0, result.stderr
 
     # The baseline branch and the middle branch meet at (n + 1) / (2n + 3).

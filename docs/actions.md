@@ -27,20 +27,16 @@ python -m gatecurve draft-actions-plan "$cache/capture.json" \
 
 ## Import and verify
 
-Each plan row must match one successful archived job by exact, unique display name. Include all required prerequisites. The importer checks row totals, unique identities, agreement between the run and attempt fields that are present, and that each prerequisite completed before or at its dependent's start. Use an envelope if only some rows include `run_attempt`. For an externally supplied archive, the envelope's attempt number is the caller's declaration for any row without that field.
+Each plan row must match one successful archived job by exact, unique display name. The importer checks that every archived job is present and that each declared prerequisite finishes before or when its dependent starts. Use an envelope if only some rows include `run_attempt`. For rows without that field, the envelope's attempt number is the caller's declaration.
 
 ```sh
-plan="$cache/plan.json"
-capture="$cache/capture.json"
-import_dir="$cache/import"
 report_dir="$cache/analysis"
-python -m gatecurve import-actions "$plan" "$capture" --output-dir "$import_dir"
-generation=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["generation"])' "$import_dir/current.json")
-python -m gatecurve analyze "$import_dir/$generation/workflow.json" \
-  --provenance "$import_dir/$generation/provenance.json" --output-dir "$report_dir"
-python -m gatecurve verify --output-dir "$report_dir" --check-report
+gatecurve import-actions "$cache/plan.json" "$cache/capture.json" \
+  --output "$cache/workflow.json" --provenance-output "$cache/provenance.json"
+gatecurve analyze "$cache/workflow.json" \
+  --provenance "$cache/provenance.json" --output-dir "$report_dir"
 ```
 
-Open `"$report_dir/report.html"` in a browser. The imported workflow and its timing sidecar share the generation selected by `current.json`. Give import and analysis separate output directories so each publishes its own type of snapshot. You can also give explicit filenames with `import-actions --output workflow.json --provenance-output provenance.json`.
+Open `report.html` in the analysis directory. `provenance.json` supplies the archived job names and the observed span from the first job start to the last job finish. The modeled baseline uses durations and declared dependencies. Compare the two to see how closely the model matches the archived attempt.
 
-The certificate verifies modeled timings and critical paths against the normalized workflow. `--check-report` also checks that the HTML bytes match the selected analysis generation. The sidecar supplies archived display labels and the span from the earliest start to the latest finish. Gatecurve compares the declared span with the modeled baseline and rejects a span below it. Keep the capture URL and source digests with the archive to support provenance checks. [Snapshot verification](method.md#read-a-published-snapshot)
+For verification, add `--details` to the `analyze` command, then run `gatecurve verify --output-dir "$report_dir" --check-report`. Verification covers only the jobs and dependencies declared in your plan. A plan with missing dependencies can pass, so compare `needs` with the workflow at the recorded commit. `--check-report` also checks the saved `report.html` for changes. [Verification details](method.md)

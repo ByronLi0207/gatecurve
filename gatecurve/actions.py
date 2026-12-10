@@ -214,8 +214,12 @@ def _read_archive(payload: object) -> _Archive:
 
 
 def _job_timing(job: dict, name: str, job_id: int) -> _ArchivedJob:
-    if job.get("status") != "completed" or job.get("conclusion") != "success":
-        raise ValueError(f"archived job {name!r} must have completed successfully")
+    status, conclusion = job.get("status"), job.get("conclusion")
+    if status != "completed" or conclusion != "success":
+        raise ValueError(
+            f"archived job {name!r} has status {status!r} and conclusion {conclusion!r}. "
+            "Choose an attempt where every job completed successfully."
+        )
     start = _parse_timestamp(job.get("started_at"), "started_at", name)
     end = _parse_timestamp(job.get("completed_at"), "completed_at", name)
     elapsed = end - start

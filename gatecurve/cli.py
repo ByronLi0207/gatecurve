@@ -2,8 +2,8 @@
 
 import argparse
 import os
+import re
 import sys
-from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -58,53 +58,70 @@ def _write(path: Path, content: str, *, overwrite: bool = True) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _summary_lines(workflow, segments, *, markdown=False):
+def _summary_lines(workflow, segments, *, provenance=None, report_path=None, markdown=False, details=False):
     """Describe the curve in words: the time now, each switch of bottleneck, and the floor."""
+    labels = provenance.get("job_labels", {}) if provenance else {}
+
     def job_label(job_id):
-        return f"`{job_id}`" if markdown else job_id
+        label = " ".join(labels.get(job_id, job_id).splitlines())
+        if not markdown:
+            return label
+        delimiter = "`" * (1 + max(map(len, re.findall(r"`+", label)), default=0))
+        if label.startswith("`") or label.endswith("`"):
+            label = f" {label} "
+        return f"{delimiter}{label}{delimiter}"
 
     def chain(segment):
         return " > ".join(job_label(job_id) for job_id in segment.path)
 
-    def speedup(factor, hundredths, count):
-        if markdown or factor.denominator == 1 or hundredths == 100 or count > 1:
+    def speedup(factor):
+        if details or factor.denominator == 1:
             return f"{factor}x"
+        hundredths = round(factor * 100)
+        if hundredths == 100:
+            return "<1.01x"
         return f"{hundredths // 100}.{hundredths % 100:02d}x"
 
-    def duration(segment, fraction):
-        milliseconds = segment.fixed_ms + fraction * segment.targeted_ms
-        if markdown and milliseconds.denominator != 1:
-            return f"{milliseconds / 1000} s"
-        return format_seconds(milliseconds)
+    def duration(milliseconds):
+        exact = Fraction(milliseconds)
+        if exact.denominator == 1:
+            return format_seconds(exact)
+        if details:
+            return f"{exact / 1000} s"
+        return "under 0.001 s" if exact < 1 else f"about {format_seconds(exact)}"
 
     current = segments[-1]
     targets = [job_label(job.id) for job in workflow.jobs if job.target]
     lines = [
-        f"Pipeline time now: {duration(current, 1)}. Limited by: {chain(current)}",
+        f"Modeled pipeline time: {duration(current.fixed_ms + current.targeted_ms)}. Limited by: {chain(current)}",
     ]
-    if markdown:
-        lines.append("")
+    if provenance is not None:
+        if markdown:
+            lines.append("")
+        lines.append(f"Observed job span: {duration(provenance['observed_span_ms'])} (first job start to last job finish).")
+    if report_path is not None and not markdown:
+        lines.append(f"Open report: {report_path}")
+    lines.append("")
     lines.append(f"Target jobs: {', '.join(targets) if targets else 'none'}")
     switches = [(upper.lo, upper, lower) for lower, upper in zip(segments, segments[1:]) if upper.lo > 0]
     if switches:
         switches.reverse()
-        factors = [1 / x for x, _, _ in switches]
-        rounded = [round(factor * 100) for factor in factors]
-        counts = Counter(rounded)
         rows = [
-            (speedup(factor, value, counts[value]), duration(upper, x), chain(lower))
-            for (x, upper, lower), factor, value in zip(switches, factors, rounded)
+            (speedup(1 / x), duration(upper.fixed_ms + x * upper.targeted_ms), chain(lower))
+            for x, upper, lower in switches
         ]
         header = ("Speedup of target jobs", "Pipeline time", "Then limited by")
         lines.append("")
         if markdown:
-            lines.extend("| " + " | ".join(row) + " |" for row in (header, ("---", "---", "---"), *rows))
+            for row in (header, ("---", "---", "---"), *rows):
+                lines.append("| " + " | ".join(cell.replace("|", r"\|") for cell in row) + " |")
         else:
             widths = [max(len(header[i]), *(len(row[i]) for row in rows)) for i in range(2)]
             lines.append("  ".join((header[0].ljust(widths[0]), header[1].ljust(widths[1]), header[2])))
             lines.extend("  ".join((row[0].ljust(widths[0]), row[1].ljust(widths[1]), row[2])) for row in rows)
-    if markdown:
-        lines.append("")
+        if len({row[0] for row in rows}) < len(rows):
+            lines.extend(("", "Some switches round to the same speedup. Use --details for exact values."))
+    lines.append("")
     floor = format_seconds(segments[0].fixed_ms)
     if segments[0].targeted_ms == 0 and len(segments) > 1:
         lines.append(f"Beyond that the target jobs no longer matter: the pipeline stays at {floor}.")
@@ -115,32 +132,33 @@ def _summary_lines(workflow, segments, *, markdown=False):
     return lines
 
 
-def _generate(workflow, output: Path, title: str, input_paths=(), include_workflow=False, provenance=None, *, markdown=False):
+def _generate(workflow, output: Path, title: str, input_paths=(), *, provenance=None, markdown=False, details=False):
     segments = sweep(workflow)
     verify(workflow, segments)
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     if provenance is not None and Fraction(provenance["observed_span_ms"]) < baseline:
-        raise ValueError("the sidecar observed span is below the modeled baseline")
+        raise ValueError("the observed span is below the modeled baseline")
+    report_path = output / "report.html"
     report = make_html(workflow, segments, title, provenance=provenance)
-    artifacts = {
-        "certificate.json": json_text(certificate_data(workflow, segments)),
-        "report.html": report,
-        "workflow.json": json_text(workflow_data(workflow)),
-    }
-    aliases = ("certificate.json", "report.html")
-    if include_workflow:
-        aliases += ("workflow.json",)
-    generation = publish(output, artifacts, input_paths, kind=ANALYSIS, aliases=aliases)
+    if details:
+        artifacts = {
+            "certificate.json": json_text(certificate_data(workflow, segments)),
+            "report.html": report,
+            "workflow.json": json_text(workflow_data(workflow)),
+        }
+        generation = publish(output, artifacts, input_paths, kind=ANALYSIS)
+    else:
+        check_destinations([report_path], input_paths)
+        _write(report_path, report)
 
-    for line in _summary_lines(workflow, segments, markdown=markdown):
+    for line in _summary_lines(
+        workflow, segments, provenance=provenance, report_path=report_path, markdown=markdown, details=details,
+    ):
         print(line)
-    if markdown:
-        return
-    print()
-    print(f"Report       {generation / 'report.html'}")
-    print(f"Workflow     {generation / 'workflow.json'}")
-    print(f"Certificate  {generation / 'certificate.json'}")
-    print(f"Current      {output / CURRENT}")
+    if details:
+        stream = sys.stderr if markdown else sys.stdout
+        print(f"\nSaved workflow: {generation / 'workflow.json'}", file=stream)
+        print(f"Saved certificate: {generation / 'certificate.json'}", file=stream)
 
 
 def _parser():
@@ -153,13 +171,15 @@ def _parser():
 
     demo = commands.add_parser("demo", help="reproduce the bundled synthetic CI example")
     demo.add_argument("--output-dir", type=Path, default=Path("build/demo"))
+    demo.add_argument("--details", action="store_true", help="show exact ratios and save a verifiable snapshot")
 
-    analyze = commands.add_parser("analyze", help="generate a report and a certificate")
+    analyze = commands.add_parser("analyze", help="summarize expected savings and write an HTML report")
     analyze.add_argument("workflow", type=Path, help="workflow JSON or job timing CSV")
     analyze.add_argument("--output-dir", type=Path, default=Path("build/report"))
     analyze.add_argument("--title", default="Workflow speedup")
-    analyze.add_argument("--provenance", type=Path, help="optional Actions timing sidecar")
+    analyze.add_argument("--provenance", type=Path, help=argparse.SUPPRESS)
     analyze.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
+    analyze.add_argument("--details", action="store_true", help="show exact ratios and save a verifiable snapshot")
 
     draft = commands.add_parser("draft-actions-plan", help="draft job names and IDs from an archived attempt")
     draft.add_argument("jobs", type=Path)
@@ -183,8 +203,8 @@ def _parser():
     check = commands.add_parser("verify", help="check a certificate against its input workflow")
     check.add_argument("workflow", type=Path, nargs="?")
     check.add_argument("certificate", type=Path, nargs="?")
-    check.add_argument("--output-dir", type=Path, help="verify the current analysis snapshot's workflow and certificate")
-    check.add_argument("--check-report", action="store_true", help="also check the HTML bytes against the generation digest")
+    check.add_argument("--output-dir", type=Path, help="verify the latest calculation saved with --details")
+    check.add_argument("--check-report", action="store_true", help="also check report.html against that saved calculation")
     return parser
 
 
@@ -192,7 +212,7 @@ def main(argv=None) -> int:
     arguments = _parser().parse_args(argv)
     try:
         if arguments.command == "demo":
-            _generate(demo_workflow(), arguments.output_dir, "Release pipeline", include_workflow=True)
+            _generate(demo_workflow(), arguments.output_dir, "Release pipeline", details=arguments.details)
         elif arguments.command == "capture-actions-plan":
             output = arguments.output_dir
             draft_path = output / "plan.json"
@@ -252,7 +272,6 @@ def main(argv=None) -> int:
                     {"workflow.json": workflow_text, "provenance.json": provenance_text},
                     inputs,
                     kind=ACTIONS_IMPORT,
-                    aliases=(),
                 )
                 output = generation / "workflow.json"
                 sidecar = generation / "provenance.json"
@@ -274,6 +293,9 @@ def main(argv=None) -> int:
             if snapshot is not None:
                 if workflow_path is not None or certificate_path is not None:
                     raise ValueError("choose either --output-dir or the workflow and certificate paths")
+                pointer = snapshot / CURRENT
+                if not pointer.exists() and not pointer.is_symlink():
+                    raise ValueError(f"no saved calculation in {snapshot}. Run analyze or demo with --details")
                 generation = current_generation(snapshot, expected_kind=ANALYSIS)
                 workflow_path, certificate_path = generation / "workflow.json", generation / "certificate.json"
             if workflow_path is None or certificate_path is None:
@@ -281,10 +303,12 @@ def main(argv=None) -> int:
             workflow = parse_workflow(read_json(workflow_path))
             segments = verify_certificate(workflow, read_json(certificate_path))
             if arguments.check_report:
-                check_report_generation(generation)
-                print("Verified the report bytes against the generation digest.")
+                report_path = snapshot / "report.html"
+                check_report_generation(generation, report_path)
             label = "segment" if len(segments) == 1 else "segments"
-            print(f"Verified {len(segments)} {label} across the full interval [0, 1].")
+            print(f"Verified {len(segments)} {label} for the declared workflow.")
+            if arguments.check_report:
+                print(f"Verified the report at {report_path}.")
         else:
             if not arguments.title.strip() or len(arguments.title) > 120:
                 raise ValueError("report title must contain 1 to 120 characters")
@@ -303,7 +327,7 @@ def main(argv=None) -> int:
                 metadata = parse_actions_provenance(workflow, read_json(arguments.provenance))
             _generate(
                 workflow, arguments.output_dir, arguments.title, inputs,
-                provenance=metadata, markdown=arguments.format == "markdown",
+                provenance=metadata, markdown=arguments.format == "markdown", details=arguments.details,
             )
     except (ValueError, OSError, RecursionError) as exc:
         print(f"gatecurve: error: {exc}", file=sys.stderr)

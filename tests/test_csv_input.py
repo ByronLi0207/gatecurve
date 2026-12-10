@@ -23,7 +23,7 @@ def test_analyze_reads_a_spreadsheet_export(tmp_path, capsys):
     ).encode("utf-8-sig"))
     output = tmp_path / "analysis"
 
-    assert main(["analyze", str(path), "--output-dir", str(output)]) == 0, capsys.readouterr().err
+    assert main(["analyze", str(path), "--output-dir", str(output), "--details"]) == 0, capsys.readouterr().err
 
     pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
     workflow = json.loads((output / pointer["generation"] / "workflow.json").read_text(encoding="utf-8"))

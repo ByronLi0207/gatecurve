@@ -33,14 +33,24 @@ def test_report_marks_approximation_and_keeps_exact_milliseconds():
 @pytest.mark.parametrize(
     ("jobs", "expected"),
     [
-        ((Job("fixed", 1000), Job("target", 1000, target=True)), "Reached at baseline (1×)"),
-        ((Job("target", 1000, target=True),), "Reached only at zero time"),
-        ((Job("fixed", 180_000), Job("target", 278_000, target=True)), "Floor starts at 139/90×"),
+        ((Job("fixed", 1000), Job("target", 1000, target=True)), "Speeding up the selected jobs saves no time."),
+        ((Job("target", 1000, target=True),), "Reached only when the selected jobs take zero time."),
+        ((Job("fixed", 180_000), Job("target", 278_000, target=True)), "No further savings beyond about 1.54× speedup."),
     ],
 )
 def test_report_shows_the_minimum_speedup_that_attains_the_floor(jobs, expected):
     report = render(jobs)
     assert f'<span class="floor-setting">{expected}</span>' in report
+
+
+def test_report_keeps_the_exact_limit_and_interval_table_in_a_disclosure():
+    report = render((Job("fixed", 180_000), Job("target", 278_000, target=True)))
+    details = re.search(r'<details class="panel intervals">(.*?)</details>', report, re.DOTALL)
+    assert details
+    assert "<summary>Exact intervals</summary>" in details[1]
+    assert "Savings stop at an exact speedup of 139/90×." in details[1]
+    assert '<th scope="col">Critical path</th>' in details[1]
+    assert "<table>" in details[1]
 
 
 def test_report_renders_both_witnesses_when_the_initial_setting_is_a_tie():
@@ -82,6 +92,7 @@ def test_report_displays_observed_span_and_archive_identity_when_provided():
     report = render((Job("test", 291_000, target=True),), provenance)
     assert '>Modeled baseline</h2><strong>291 s</strong>' in report
     assert 'Observed job span <b>295 s</b>' in report
+    assert 'From the first job start to the last job finish.' in report
     assert 'GitHub Actions run <b>123456</b> · Attempt <b>2</b>' in report
 
 
@@ -106,7 +117,7 @@ def test_long_witness_data_share_a_prefix_without_static_row_duplication():
     assert '<ol class="path" id="path" hidden>' in report
     assert '41 jobs from prefix-0 to target' in report
     assert '41 jobs from prefix-0 to fixed' in report
-    assert 'For full witness paths, see <code>certificate.json</code>' in report
+    assert 'To see every job on a long path, select an interval and choose Show full path.' in report
     assert '<li><span>prefix-1' not in report
 
 
@@ -114,7 +125,7 @@ def test_report_escapes_optional_display_labels_and_keeps_stable_ids():
     label = "Tests <script>unsafe</script> on ARM"
     provenance = {"run_id": 123456, "run_attempt": 2, "observed_span_ms": 1000, "job_labels": {"arm-job": label}}
     report = render((Job("arm-job", 1000),), provenance)
-    assert "Sidecar-supplied" in report
+    assert "Sidecar-supplied" not in report
     assert label not in report
     assert "Tests &lt;script&gt;unsafe&lt;/script&gt; on ARM" in report
     assert 'ID: arm-job' in report

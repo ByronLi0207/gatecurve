@@ -80,11 +80,10 @@ def measure_cli(directory: Path):
         subprocess.run([sys.executable, "-m", "gatecurve", "analyze", str(source),
                         "--output-dir", str(output)], check=True, capture_output=True)
         elapsed = perf_counter() - started
-        size = sum(path.stat().st_size for path in output.rglob("*") if path.is_file())
         edges = sum(len(job.needs) for job in workflow.jobs)
-        certificate_bytes = (output / "certificate.json").stat().st_size
+        report_bytes = (output / "report.html").stat().st_size
         print(f"CLI workload: {len(workflow.jobs):,} jobs, {edges:,} edges, 24 regimes")
-        print(f"  Analyze {elapsed:.3f} s  Certificate {certificate_bytes:,} bytes  Output {size:,} bytes")
+        print(f"  Analyze {elapsed:.3f} s  HTML {report_bytes:,} bytes")
 
 
 def main():

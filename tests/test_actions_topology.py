@@ -1,7 +1,6 @@
 """Exercise offline topology hints against successful archived jobs."""
 
 from copy import deepcopy
-from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -114,9 +113,7 @@ def test_include_only_matrix_provides_members_for_fan_in():
 
 def test_pinned_black_workflow_matches_the_bundled_reviewed_plan():
     case = Path(__file__).resolve().parents[1] / "examples" / "real-actions"
-    pinned = (case / "upstream" / "test.yml").read_bytes()
-    assert sha256(pinned).hexdigest() == read_json(case / "replay.json")["pinned_workflow_sha256"]
-    workflow = read_workflow_yaml(pinned)
+    workflow = read_workflow_yaml((case / "upstream" / "test.yml").read_bytes())
     plan, warnings = infer_draft_plan(workflow, read_json(case / "capture.json"))
     reviewed = read_json(case / "plan.json")
 

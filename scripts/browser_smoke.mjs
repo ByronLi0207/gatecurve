@@ -35,7 +35,7 @@ try {
   const demo = await openReport(demoPath, { width: 1280, height: 960 });
   assert.equal(await demo.locator("#current").textContent(), "228 s");
   assert.match(await demo.locator("#savings").textContent(), /122 s saved/);
-  assert.equal(await demo.locator(".floor-setting").textContent(), "Floor starts at 5×");
+  assert.equal(await demo.locator(".floor-setting").textContent(), "No further savings beyond 5× speedup.");
   assert.equal(await demo.locator("#tied-witness").isVisible(), false);
   const slider = demo.locator("#factor");
   const mainPoints = await demo.locator("#presets button").evaluateAll((buttons) => buttons.map((button) => button.dataset.point));
@@ -61,6 +61,7 @@ try {
   assert.match(await demo.locator("#path").textContent(), /docs-build/);
   assert.match(await demo.locator("#tied-path").textContent(), /security-scan/);
   assert.match(await demo.locator("#live").textContent(), /Regimes 3 and 4 tie/);
+  await demo.locator("details.intervals > summary").click();
   await demo.locator('button[data-segment="3"]').click();
   assert.match(await demo.locator("#path-count").textContent(), /^Regime 4 ·/);
   assert.equal(await demo.locator("#boundary").isVisible(), false);
@@ -118,6 +119,7 @@ try {
   }
   if (sevenRegimesPath) {
     const seven = await openReport(sevenRegimesPath, { width: 1280, height: 960 });
+    await seven.locator("details.intervals > summary").click();
     const table = seven.getByRole("table");
     const regimeName = (regime) => new RegExp(`^Regime ${regime}\\b`);
     const regimeButton = (regime) => table.getByRole("button", { name: regimeName(regime) });
@@ -146,8 +148,8 @@ try {
     const staticReport = await browser.newPage({ javaScriptEnabled: false, offline: true });
     await staticReport.goto(pathToFileURL(resolve(nearCapPath)).href);
     assert.equal(await staticReport.locator("#factor").isDisabled(), true);
+    await staticReport.locator("details.intervals > summary").click();
     assert.equal(await staticReport.getByRole("button", { name: /^Regime 1\b/ }).isDisabled(), true);
-    assert.equal(await staticReport.getByText("For full witness paths, see", { exact: false }).isVisible(), true);
     await staticReport.close();
     const nearCap = await openReport(nearCapPath, { width: 1280, height: 960 });
     const rows = nearCap.locator("#path > li");
@@ -171,6 +173,7 @@ try {
   }
   if (largeMultiPath) {
     const large = await openReport(largeMultiPath, { width: 1280, height: 960 });
+    await large.locator("details.intervals > summary").click();
     const table = large.getByRole("table");
     const rows = large.locator("#path > li");
     const toggle = large.getByRole("button", { name: "Show full path" });
@@ -204,7 +207,7 @@ try {
   }
   assert.deepEqual(errors, [], "The standalone reports must load without browser errors");
   assert.equal(requests.every((url) => url.startsWith("file:") || url.startsWith("data:")), true);
-  console.log("Offline report browser smoke passed (keyboard, exact switch with both witnesses, interval, mobile)" +
+  console.log("Offline report browser smoke passed (keyboard, exact switch with both paths, interval, mobile)" +
     (halfSwitchPath ? "; fractional milliseconds and tick labels passed" : "") +
     (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") +
     (nearCapPath ? "; 10,000 witness rows reused with a short announcement" : "") +

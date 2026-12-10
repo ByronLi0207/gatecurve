@@ -98,8 +98,8 @@ def _generation_digest(artifacts: dict[str, str]) -> str:
     return hashlib.sha256(json_text(sorted(artifacts.items())).encode("utf-8")).hexdigest()
 
 
-def check_report_generation(generation: Path) -> None:
-    """Check report bytes against the selected snapshot's content address."""
+def check_report_generation(generation: Path, report: Path) -> None:
+    """Check the public report against the content-addressed analysis snapshot."""
     artifacts = {}
     for name in _SNAPSHOT_ARTIFACTS[ANALYSIS]:
         path = generation / name
@@ -108,6 +108,10 @@ def check_report_generation(generation: Path) -> None:
         artifacts[name] = path.read_bytes().decode("utf-8")
     if _generation_digest(artifacts) != generation.name:
         raise ValueError("report generation digest does not match its published files")
+    if report.is_symlink() or not report.is_file():
+        raise ValueError(f"expected a regular report file at {report}")
+    if report.read_bytes() != artifacts["report.html"].encode("utf-8"):
+        raise ValueError(f"{report} differs from the last report saved with --details")
 
 
 def _install_generation(stage: Path, generation: Path, artifacts: dict[str, bytes]) -> None:
@@ -200,11 +204,11 @@ def replace_outputs(contents: dict[Path, str], inputs) -> None:
         _replace_batch(replacements, backups)
 
 
-def publish(output: Path, artifacts: dict[str, str], inputs, *, kind: str, aliases: tuple[str, ...]) -> Path:
+def publish(output: Path, artifacts: dict[str, str], inputs, *, kind: str) -> Path:
     """Keep immutable artifacts together and replace their current pointer last."""
     if kind not in _SNAPSHOT_ARTIFACTS or artifacts.keys() != set(_SNAPSHOT_ARTIFACTS[kind]):
         raise ValueError(f"unexpected artifacts for snapshot kind {kind!r}")
-    destinations = [output / name for name in aliases]
+    destinations = [output / "report.html"] if kind == ANALYSIS else []
     current = output / CURRENT
     check_destinations([*destinations, current], inputs)
     output.mkdir(parents=True, exist_ok=True)

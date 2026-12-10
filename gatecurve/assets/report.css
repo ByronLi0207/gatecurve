@@ -16,7 +16,7 @@ main { width: min(1100px, calc(100% - 40px)); margin: auto; }
 h1, h2, p, dl, dd { margin: 0; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
@@ -49,10 +49,10 @@ h1 { font-size: 1.75rem; line-height: 1.25; overflow-wrap: anywhere; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; margin-bottom: 1.5rem; }
 .metric { display: flex; flex-direction: column; border-top: 1px solid var(--rule); padding-top: .5rem; min-width: 0; }
 .metric strong { font-size: 1.6rem; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.metric span, .panel-header p, .boundary, footer { color: var(--muted); font-size: .9rem; }
+.metric span, .panel-header p, .interval-note, .boundary, footer { color: var(--muted); font-size: .9rem; }
 .metric .floor-setting { overflow-wrap: anywhere; }
 .metric .observed-span { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; overflow-wrap: anywhere; }
-.sidecar-label { display: block; }
+.span-definition { display: block; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr); gap: 2rem; }
 .panel { min-width: 0; }
@@ -94,7 +94,8 @@ input[type="range"] { width: 100%; margin: 9px 0 6px; cursor: ew-resize; }
 .tied-witness .path-toggle { margin-bottom: 0; }
 
 .intervals { margin-top: 2rem; border-top: 1px solid var(--rule); padding-top: 1.25rem; }
-.intervals .panel-header { padding-bottom: 10px; }
+.intervals summary { cursor: pointer; font-size: 1.2rem; font-weight: 600; }
+.interval-note { margin: 4px 0 10px; }
 .table-wrap { overflow: auto; border: 1px solid var(--rule); }
 table { width: 100%; min-width: 650px; border-collapse: collapse; text-align: left; font-size: .9rem; font-variant-numeric: tabular-nums; }
 th, td { padding: .45rem .7rem; border-top: 1px solid #e2e2e2; }

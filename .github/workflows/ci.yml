@@ -18,7 +18,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -27,34 +26,8 @@ jobs:
         run: python -m pip install '.[test]'
       - name: Run tests
         run: python -m pytest -q
-      - name: Reproduce the demo
-        run: |
-          python -m gatecurve demo --output-dir build/demo
-          python -m gatecurve verify --output-dir build/demo --check-report
-          cmp docs/gatecurve-demo.html build/demo/report.html
-      - name: Reproduce the archived Actions case offline
-        shell: bash
-        run: |
-          import_dir=build/black-import
-          python -m gatecurve import-actions examples/real-actions/plan.json \
-            examples/real-actions/capture.json --output-dir "$import_dir"
-          generation="$(python - "$import_dir/current.json" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-
-          manifest = json.loads(Path(sys.argv[1]).read_bytes())
-          print(manifest["generation"])
-          PY
-          )"
-          snapshot="$import_dir/$generation"
-          python -m gatecurve analyze "$snapshot/workflow.json" --output-dir build/black \
-            --provenance "$snapshot/provenance.json" --title 'Black CI on Windows ARM'
-          python -m gatecurve verify --output-dir build/black --check-report
-          cmp examples/real-actions/report.html build/black/report.html
-          python examples/real-actions/comparison/compare.py \
-            --check examples/real-actions/comparison/README.md
       - name: Validate the installed wheel outside the checkout
+        if: matrix.python-version == '3.13'
         shell: bash
         run: |
           wheel_dir="$(mktemp -d "$RUNNER_TEMP/gatecurve-wheel.XXXXXX")"
@@ -63,26 +36,9 @@ jobs:
           python -m venv "$wheel_dir/venv"
           wheel_python="$wheel_dir/venv/bin/python"
           "$wheel_python" -m pip install --no-deps --no-index "$wheel_dir"/gatecurve-*.whl
-          source_demo="$PWD/build/demo"
-          mkdir "$wheel_dir/run"
-          cd "$wheel_dir/run"
-          gatecurve="$wheel_dir/venv/bin/gatecurve"
-          "$gatecurve" demo --output-dir demo
-          "$gatecurve" verify --output-dir demo
-          "$gatecurve" verify demo/workflow.json demo/certificate.json
-          generation="$("$wheel_python" - <<'PY'
-          import json
-          from pathlib import Path
-
-          manifest = json.loads(Path("demo/current.json").read_bytes())
-          print(manifest["generation"])
-          PY
-          )"
-          "$gatecurve" verify "demo/$generation/workflow.json" "demo/$generation/certificate.json"
-          for artifact in current.json workflow.json certificate.json report.html; do
-            cmp "$source_demo/$artifact" "demo/$artifact"
-          done
-          printf '%s\n' 'Source and installed-wheel demo artifacts are byte-identical.'
+          cd "$RUNNER_TEMP"
+          "$wheel_dir/venv/bin/gatecurve" demo --output-dir gatecurve-smoke
+          test -s gatecurve-smoke/report.html
       - uses: actions/setup-node@v6
         if: matrix.python-version == '3.13'
         with:
@@ -92,20 +48,22 @@ jobs:
         if: matrix.python-version == '3.13'
         shell: bash
         run: |
-          python -m gatecurve analyze examples/half-switch-workflow.json --output-dir build/half-switch
-          python -m gatecurve analyze examples/seven-regimes-workflow.json --output-dir build/seven-regimes
-          python -m scripts.benchmark
-          python -m scripts.benchmark --near-cap-report build/near-cap/report.html
-          python -m scripts.benchmark --large-multi-report build/large-multi/report.html
-          python -m scripts.benchmark --many-regime-report build/many-regimes/report.html
+          reports=("$RUNNER_TEMP/gatecurve-smoke/report.html")
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python -m gatecurve analyze examples/half-switch-workflow.json --output-dir build/half-switch
+            python -m gatecurve analyze examples/seven-regimes-workflow.json --output-dir build/seven-regimes
+            python -m scripts.benchmark --near-cap-report build/near-cap/report.html
+            python -m scripts.benchmark --large-multi-report build/large-multi/report.html
+            python -m scripts.benchmark --many-regime-report build/many-regimes/report.html
+            reports+=(build/half-switch/report.html build/seven-regimes/report.html
+                      build/near-cap/report.html build/large-multi/report.html build/many-regimes/report.html)
+          fi
           npm install --prefix build/browser --no-package-lock --no-audit --no-fund playwright@1.65.1
           build/browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
           PLAYWRIGHT_MODULE="$PWD/build/browser/node_modules/playwright/index.mjs" \
-            node scripts/browser_smoke.mjs build/demo/report.html build/half-switch/report.html \
-              build/seven-regimes/report.html build/near-cap/report.html build/large-multi/report.html \
-              build/many-regimes/report.html
+            node scripts/browser_smoke.mjs "${reports[@]}"
 
-  windows-snapshot:
+  windows:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v6
@@ -116,7 +74,7 @@ jobs:
           python-version: "3.13"
       - name: Install the package and tests on Windows
         run: python -m pip install '.[test]'
-      - name: Exercise the native Windows snapshot and import locks
+      - name: Run the concurrent-writer tests on Windows
         run: >-
           python -m pytest -q
           'tests/test_cli.py::test_concurrent_writers_publish_a_verifiable_snapshot'

@@ -31,13 +31,13 @@
     <section class="metrics" aria-label="Pipeline duration metrics">
       <div class="metric"><h2>Modeled baseline</h2><strong>$baseline</strong><span>Original job durations</span>$observed_span</div>
       <div class="metric featured"><h2>Modeled duration</h2><strong id="current">$current</strong><span id="savings">$savings saved against baseline</span></div>
-      <div class="metric"><h2>Zero-time limit</h2><strong>$floor</strong><span class="floor-setting">$floor_setting</span></div>
+      <div class="metric"><h2>Shortest possible time</h2><strong>$floor</strong><span class="floor-setting">$floor_setting</span></div>
     </section>
 
     <div class="workspace">
       <section class="panel curve-panel" aria-labelledby="curve-title">
         <div class="panel-header">
-          <div><h2 id="curve-title">Critical path curve</h2><p>Numbers identify regimes in the exact interval table.</p></div>
+          <div><h2 id="curve-title">Critical path curve</h2><p>Each numbered section has a different critical path.</p></div>
           <span id="duration-axis" class="unit">Pipeline duration (s)</span>
         </div>
         <div class="chart"><canvas id="curve" aria-hidden="true"></canvas></div>
@@ -80,22 +80,21 @@
       </section>
     </div>
 
-    <section class="panel intervals" aria-labelledby="interval-title">
-      <div class="panel-header">
-        <div>
-          <h2 id="interval-title">Exact intervals</h2>
-          <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p>
-          <p$certificate_note_hidden>For full witness paths, see <code>certificate.json</code> in the report snapshot.</p>
-        </div>
+    <details class="panel intervals">
+      <summary>Exact intervals</summary>
+      <div class="interval-note">
+        <p>Within each interval, duration = fixed time + retained fraction × targeted time.</p>
+        $exact_floor_setting
+        <p$long_path_note_hidden>To see every job on a long path, select an interval and choose Show full path.</p>
       </div>
       <div class="table-wrap" role="region" aria-label="Exact intervals table" tabindex="0">
         <table>
           <thead><tr><th scope="col">Regime / retained fraction</th><th scope="col">Fixed (ms)</th>
-            <th scope="col">Targeted (ms)</th><th scope="col">Witness path</th></tr></thead>
+            <th scope="col">Targeted (ms)</th><th scope="col">Critical path</th></tr></thead>
           <tbody>$table</tbody>
         </table>
       </div>
-    </section>
+    </details>
 
     <footer>Gatecurve assumes stable durations and unlimited runners. Estimates cover the declared job dependencies.</footer>
   </main>

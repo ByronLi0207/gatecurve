@@ -1,9 +1,11 @@
 from fractions import Fraction
+import json
 from pathlib import Path
 
 import pytest
 
 from gatecurve.actions import draft_plan, import_actions, import_actions_with_provenance
+from gatecurve.cli import main
 from gatecurve.core import Job, Workflow, sweep
 from gatecurve.formats import read_json
 
@@ -90,6 +92,22 @@ def test_import_accepts_all_pages_in_either_order():
 def test_import_rejects_unclear_archives(payload, message):
     with pytest.raises(ValueError, match=message):
         import_actions(PLAN, payload)
+
+
+def test_import_command_identifies_a_skipped_job_and_suggests_another_attempt(tmp_path, capsys):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(PLAN), encoding="utf-8")
+    capture = tmp_path / "capture.json"
+    skipped = {**TESTS, "conclusion": "skipped", "started_at": None, "completed_at": None}
+    capture.write_text(json.dumps({"total_count": 2, "jobs": [LINT, skipped]}), encoding="utf-8")
+    output = tmp_path / "workflow.json"
+
+    assert main(["import-actions", str(plan), str(capture), "--output", str(output)]) == 2
+    error = capsys.readouterr().err
+    assert "Run tests (linux)" in error
+    assert "conclusion 'skipped'" in error
+    assert "Choose an attempt where every job completed successfully" in error
+    assert not output.exists()
 
 
 @pytest.mark.parametrize(
