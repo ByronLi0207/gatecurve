@@ -30,6 +30,12 @@ gatecurve import-actions release-plan.json pytest-bdd/capture.json \
 gatecurve analyze workflow.json --provenance provenance.json --output-dir out
 ```
 
+From the checkout root, run the same analysis with the bundled files.
+
+```sh
+gatecurve analyze examples/pytest-bdd/workflow.json --provenance examples/pytest-bdd/provenance.json --output-dir out
+```
+
 ```text
 Modeled pipeline time: 400 s. Limited by: Build package > test-run (3.10, py3.10, false, false) > Upload release to PyPI
 Observed job span: 404 s (first job start to last job finish).

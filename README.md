@@ -42,37 +42,31 @@ Target jobs: build
 With unlimited speedup the pipeline approaches 150 s.
 ```
 
-The estimate speeds up only the build. Even an instant build leaves 150 seconds of work.
 The HTML report opens at 2× speedup, with a modeled time of 300 seconds. Select **Baseline** to see the 450-second view below.
 
 <img src="docs/quickstart-report.png" alt="The four-job report at its 450-second baseline, limited by build, test, and deploy." width="680">
 
 ## More commands
 
-| Task | Command | Guide |
-| --- | --- | --- |
-| Try the built-in example | `gatecurve demo` | [Built-in example](docs/usage.md#try-the-built-in-example) |
-| Share results from a timing spreadsheet | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` | Save [release-workflow.csv](examples/release-workflow.csv) in your working directory. [Timing spreadsheet](docs/usage.md#analyze-a-timing-spreadsheet) |
-| Estimate when a release gate will finish | `gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown` | Run from the repository checkout root. [Release gate](docs/usage.md#estimate-a-speedup-at-a-release-gate) |
-| Compare two speedups across release runs | `gatecurve compare-runs examples/weekly-ci-jobs.csv --needs examples/weekly-release-needs.json --finish-at release-gate --scenario Cache 1.5 image-amd64 --scenario Shards 1.25 integration-01 integration-02 integration-03 integration-04 --cache-job image-amd64 --output weekly.csv --format markdown` | Run from the repository checkout root. [Weekly comparison](docs/usage.md#compare-speedups-across-release-runs) |
-| Replay the archived Black run offline | `gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json --output build/black-input/workflow.json --provenance-output build/black-input/provenance.json && gatecurve analyze build/black-input/workflow.json --output-dir build/black --provenance build/black-input/provenance.json --title "Black CI on Windows ARM"` | Run from the repository checkout root. [Offline replay](examples/real-actions/README.md#reproduce-offline) |
-| Time a pytest-bdd release | `gatecurve analyze examples/pytest-bdd/workflow.json --provenance examples/pytest-bdd/provenance.json --output-dir out` | Run from the repository checkout root. [pytest-bdd case](docs/case-pytest-bdd.md) |
+After [installing with pip](#install), try the demo in an empty directory or save the linked CSV there to analyze it.
+Run the full comparison and offline replay from the root of a clone.
 
-See the guides to [monthly release exports](docs/usage.md#prepare-a-monthly-release-export), [public Actions capture](docs/actions.md), and [report verification and scale checks](docs/method.md).
+| Task | Command |
+| --- | --- |
+| [Try the demo](docs/usage.md#try-the-built-in-example) | `gatecurve demo` |
+| [Analyze timings](docs/usage.md#analyze-a-timing-spreadsheet) ([CSV](examples/release-workflow.csv)) | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` |
+| [Compare release runs](docs/usage.md#compare-speedups-across-release-runs) | `gatecurve compare-runs --help` |
+| [Replay the Black run](examples/real-actions/README.md#reproduce-offline) | `gatecurve import-actions --help` |
+
+See the [usage guide](docs/usage.md) for full commands and sample output.
 
 ## Input format
 
-- Use workflow JSON with a `jobs` array or a UTF-8 timing CSV with `id,duration_s,needs,target` headers.
-- Give each job a unique ID. Dependencies refer to job IDs and must form an acyclic graph.
-- Use integer `duration_ms` in JSON and `duration_s` in CSV. Durations must be exact to the millisecond.
-- Mark the jobs to speed up with `target`. In CSV, separate dependencies with semicolons.
+See the [workflow JSON and timing CSV formats](docs/usage.md#input-format).
 
 ## What it assumes
 
-- Job durations are fixed numbers. Real runs vary, so use typical values.
-- Every job starts as soon as its dependencies finish. Waiting for a free runner is not modeled.
-- All target jobs speed up by the same factor.
-- Inputs can have 1 to 10,000 jobs, up to 200,000 dependencies, and up to 1,000,000,000,000 ms per job.
+See the [model assumptions and input limits](docs/usage.md#model-assumptions).
 
 ## Tests
 

@@ -2,6 +2,8 @@
 
 See the [README](../README.md) for installation and a first JSON example.
 
+For public runs, see [capture and import](actions.md). For certificates and scale checks, see [report verification](method.md).
+
 ## Try the built-in example
 
 ```sh
@@ -72,6 +74,8 @@ Target jobs: `build-release`
 ```
 
 ## Compare speedups across release runs
+
+Run `gatecurve compare-runs --help` to list the options. The output begins with `usage: gatecurve compare-runs`.
 
 Run from the checkout root. The [sample job export](../examples/weekly-ci-jobs.csv) and [dependency map](../examples/weekly-release-needs.json) are synthetic. The export has 132 job rows from 12 successful attempts of the same workflow.
 
@@ -166,6 +170,25 @@ The Markdown summary includes both speedups and the cache groups. The CSV at `bu
 For your own export, save one JSON object per line with `databaseId`, `attempt`, and `jobs`. The optional `url` field carries the run link. Each job needs its ID, name, conclusion, and timestamps as exported by the GitHub CLI. Blank lines are allowed. To save one attempt from the relevant GitHub checkout, replace the sample ID and attempt in `gh run view 123456789 --attempt 1 --json databaseId,attempt,jobs,url,conclusion --jq . >> runs.jsonl`. [GitHub CLI manual](https://cli.github.com/manual/gh_run_view)
 
 The optional UTF-8 cache CSV uses `run_id,run_attempt,job_name,cache_hit`. Header case and spaces can vary. Use one row per job with `true`, `false`, `1`, `0`, or a blank for unknown. Omit `--cache` if you have no cache file. Use `--cache-job` in the comparison when the prepared CSV includes cache records.
+
+## Replay archived CI runs
+
+- [Reproduce the Black run offline](../examples/real-actions/README.md#reproduce-offline).
+- [Analyze a pytest-bdd release](case-pytest-bdd.md#analyze-the-release).
+
+## Input format
+
+- Use workflow JSON with a `jobs` array or a UTF-8 timing CSV with `id,duration_s,needs,target` headers.
+- Give each job a unique ID. Dependencies refer to job IDs and must form an acyclic graph.
+- Use integer `duration_ms` in JSON and `duration_s` in CSV. Durations must be exact to the millisecond.
+- Mark the jobs to speed up with `target`. In CSV, separate dependencies with semicolons.
+
+## Model assumptions
+
+- Job durations are fixed numbers. Real runs vary, so use typical values.
+- Every job starts as soon as its dependencies finish. Waiting for a free runner is not modeled.
+- All target jobs speed up by the same factor.
+- Inputs can have 1 to 10,000 jobs, up to 200,000 dependencies, and up to 1,000,000,000,000 ms per job.
 
 ## Set up and run the tests
 

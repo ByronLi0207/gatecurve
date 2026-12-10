@@ -22,14 +22,15 @@ Three successful first attempts used the same workflow definition and target job
 
 ## Reproduce offline
 
-Run from the Gatecurve checkout root. The bundled archive carries every job from this attempt. The plan maps the archived display names to unique local IDs and expands the workflow's `needs: test` into every test matrix cell. A PyPy Windows ARM cell is excluded by the source matrix. The four `uvloop` rows are independent in this push.
+Install Gatecurve as shown in the [README](../../README.md#install). Run from the checkout root. The bundled archive carries every job from this attempt. The plan maps the archived display names to unique local IDs and expands the workflow's `needs: test` into every test matrix cell. A PyPy Windows ARM cell is excluded by the source matrix. The four `uvloop` rows are independent in this push.
+
+Run `gatecurve import-actions --help` to list the import options. The output begins with `usage: gatecurve import-actions`.
 
 ```sh
-mkdir -p build/black-input
-python -m gatecurve import-actions examples/real-actions/plan.json \
+gatecurve import-actions examples/real-actions/plan.json \
   examples/real-actions/capture.json --output build/black-input/workflow.json \
   --provenance-output build/black-input/provenance.json
-python -m gatecurve analyze build/black-input/workflow.json --output-dir build/black \
+gatecurve analyze build/black-input/workflow.json --output-dir build/black \
   --provenance build/black-input/provenance.json --title "Black CI on Windows ARM"
 ```
 
@@ -48,7 +49,7 @@ about 1.54x             193 s          test (3.11, windows-latest) > coveralls-f
 At 139/90x speedup and above, the pipeline stays at 193 s.
 ```
 
-Open `build/black/report.html` and use the exact switch picker to see both paths at the switch. Add `--details` to the analysis command to save a certificate, then run `python -m gatecurve verify --output-dir build/black --check-report` to check the model and report.
+Open `build/black/report.html` and use the exact switch picker to see both paths at the switch. Add `--details` to the analysis command to save a certificate, then run `gatecurve verify --output-dir build/black --check-report` to check the model and report.
 
 ## Provenance
 
