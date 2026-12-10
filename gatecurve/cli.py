@@ -8,6 +8,7 @@ from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Union
 
 from . import __version__
 from .actions import draft_plan, import_actions_with_provenance
@@ -59,12 +60,15 @@ def _write(path: Path, content: str, *, overwrite: bool = True) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _speedup_factor(value: str) -> Decimal:
+def _speedup_factor(value: str) -> Union[Decimal, Fraction]:
+    factor = None
     if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
         factor = Decimal(value)
-        if factor >= 1:
-            return factor
-    raise argparse.ArgumentTypeError("enter a decimal factor of at least 1, such as 1.25")
+    elif re.fullmatch(r"[0-9]+/[0-9]*[1-9][0-9]*", value):
+        factor = Fraction(value)
+    if factor is not None and factor >= 1:
+        return factor
+    raise argparse.ArgumentTypeError("enter a decimal or ratio of at least 1, such as 1.25 or 5/4")
 
 
 class _StoreOnce(argparse.Action):
@@ -136,7 +140,7 @@ def _summary_lines(
         estimate = scenario.fixed_ms + retained * scenario.targeted_ms
         destination = f" to {gate}" if gate is not None else ""
         lines.append(
-            f"At {factor:f}x speedup: {duration(estimate)}{destination}, "
+            f"At {factor}x speedup: {duration(estimate)}{destination}, "
             f"saving {duration(baseline - estimate)}. Limited by: {chain(scenario)}"
         )
         if markdown:
@@ -242,11 +246,13 @@ def _parser():
     analyze.add_argument("workflow", type=Path, help="workflow JSON or job timing CSV")
     analyze.add_argument("--output-dir", type=Path, default=Path("build/report"))
     analyze.add_argument("--title", default="Workflow speedup")
-    analyze.add_argument("--provenance", type=Path, help=argparse.SUPPRESS)
+    analyze.add_argument(
+        "--provenance", type=Path, help="read job names and the observed job span from an Actions sidecar",
+    )
     analyze.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
     analyze.add_argument(
         "--speedup", metavar="X", type=_speedup_factor, action=_StoreOnce,
-        help="estimate a decimal target speedup of at least 1",
+        help="estimate a decimal or ratio target speedup of at least 1",
     )
     analyze.add_argument(
         "--finish-at", metavar="JOB", action=_StoreOnce, help="model completion of this job and its prerequisites",

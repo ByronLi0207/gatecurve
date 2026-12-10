@@ -21,6 +21,13 @@ def run(*args):
     )
 
 
+def test_analyze_help_lists_actions_provenance():
+    result = run("analyze", "--help")
+    assert result.returncode == 0, result.stderr
+    assert "--provenance" in result.stdout
+    assert "observed job span" in result.stdout
+
+
 @pytest.mark.parametrize("command", [("demo",), ("analyze", ROOT / "examples" / "release-workflow.csv")])
 def test_default_analysis_writes_only_the_report_it_prints(tmp_path, command):
     output = tmp_path / "out"
@@ -62,6 +69,23 @@ def test_analyze_speedup_reports_an_arbitrary_factor_for_the_full_workflow(tmp_p
     )
     assert "Modeled pipeline time: 1,415.5 s." in result.stdout
     assert "Then limited by" not in result.stdout
+
+
+def test_analyze_accepts_the_exact_switch_ratio_from_the_summary(tmp_path):
+    example = ROOT / "examples" / "pytest-bdd"
+    args = ("analyze", example / "workflow.json", "--provenance", example / "provenance.json")
+    default = run(*args, "--output-dir", tmp_path / "default")
+    assert default.returncode == 0, default.stderr
+    ratio = re.search(r"At (\d+/\d+)x speedup and above", default.stdout)[1]
+    assert ratio == "181/162"
+
+    output = tmp_path / "switch"
+    result = run(*args, "--speedup", ratio, "--output-dir", output)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("At 181/162x speedup: 362 s, saving 38 s.")
+    report = (output / "report.html").read_text(encoding="utf-8")
+    assert '<option value="162/181" selected>' in report
+    assert "tie at this point" in report
 
 
 def test_analyze_finish_at_reports_only_the_gate_and_its_dependencies(tmp_path, merge_workflow):

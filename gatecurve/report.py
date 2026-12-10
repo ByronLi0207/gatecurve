@@ -189,7 +189,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
     ).replace("<", "\\u003c")
     switch_count = len(segments) - 1
     switch_points = [segment.lo for segment in chart_segments[:-1]]
-    speedup_text = "2" if speedup is None else f"{speedup:f}"
+    speedup_text = "2" if speedup is None else str(speedup)
     selected_setting = (
         _switch_label(selected)
         if selected in switch_points

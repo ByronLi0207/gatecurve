@@ -55,6 +55,7 @@ The HTML report opens at 2× speedup, with a modeled time of 300 seconds. Select
 | Share results from a timing spreadsheet | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` | Save [release-workflow.csv](examples/release-workflow.csv) in your working directory. [Timing spreadsheet](docs/usage.md#analyze-a-timing-spreadsheet) |
 | Estimate when a release gate will finish | `gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown` | Run from the repository checkout root. [Release gate](docs/usage.md#estimate-a-speedup-at-a-release-gate) |
 | Replay the archived Black run offline | Follow the [offline replay steps](examples/real-actions/README.md#reproduce-offline). | Run from the repository checkout root. |
+| Time a pytest-bdd release | `gatecurve analyze workflow.json --provenance provenance.json --output-dir out` | Prepare the inputs in the [pytest-bdd case](docs/case-pytest-bdd.md). |
 
 See the guides to [public Actions capture](docs/actions.md) and [report verification and scale checks](docs/method.md).
 

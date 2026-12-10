@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "workflow_sha256": "79f539c2968f2770292cbea19133c607ef823b4ba93afbcd573c841905ef0660",
+  "run_id": 41209086486,
+  "run_attempt": 1,
+  "observed_span_ms": 404000,
+  "job_labels": {
+    "job-124560109919": "Build package",
+    "job-124560151000": "test-run (3.10, py3.10, false, false)",
+    "job-124560151026": "test-run (3.11, py3.11, false, false)",
+    "job-124560151038": "test-run (3.15-dev, py3.15, false, false)",
+    "job-124560151052": "test-run (3.14, py3.14, false, false)",
+    "job-124560151056": "test-run (3.12, py3.12, false, false)",
+    "job-124560151064": "test-run (3.13, py3.13, false, false)",
+    "job-124561533546": "Upload release to PyPI"
+  }
+}
