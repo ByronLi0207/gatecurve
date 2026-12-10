@@ -105,8 +105,15 @@ def _compare_runs(arguments):
     markdown = arguments.format == "markdown"
     summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown)
     _write(output, csv_text(runs, gate, scenarios, cache_job))
-    print(summary, flush=True)
-    print(f"Saved run comparison: {output}", file=sys.stderr if markdown else sys.stdout)
+    saved = f"Saved run comparison: {output}"
+    if markdown:
+        print(summary, flush=True)
+        print(saved, file=sys.stderr)
+    else:
+        conclusion, scope = summary.split("\n", 1)
+        print(conclusion)
+        print(saved)
+        print(scope)
 
 
 def _finish_at_workflow(workflow: Workflow, job_id: str, source: Path) -> Workflow:

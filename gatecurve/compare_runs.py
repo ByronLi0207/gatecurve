@@ -17,10 +17,10 @@ from .report import format_seconds
 
 _HEADERS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc", "wall_seconds")
 _CSV_COLUMNS = (
-    "Run ID", "Run attempt", "Workflow name", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
+    "Run ID", "Run attempt", "Run URL", "Workflow name", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
     "Cache job", "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
-    "Scenario 1", "Scenario 1 speedup", "Scenario 1 target jobs", "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
-    "Scenario 2", "Scenario 2 speedup", "Scenario 2 target jobs", "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
+    "Scenario 1", "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
+    "Scenario 2", "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
 )
 _POSITIVE_INTEGER = re.compile(r"[0-9]*[1-9][0-9]*")
 _EXCEL_DATES = (
@@ -45,6 +45,7 @@ class _Timing:
     duration_ms: int
     cache_hit: str
     workflow_name: str
+    run_url: str
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,7 @@ class Run:
     observed: Fraction
     baseline: Fraction
     projected: tuple[Fraction, Fraction]
+    run_url: str = ""
 
 
 def _topology(path, gate):
@@ -167,7 +169,7 @@ def _read_attempts(path, job_ids, cache_job):
                 if flag not in _CACHE_LABELS:
                     raise _error(path, line, "cache_hit", "enter true or false (or 1 or 0). Leave unknown values blank.")
                 cache_hit = _CACHE_LABELS[flag]
-            attempt[name] = _Timing(start, finish, duration, cache_hit, workflow_name)
+            attempt[name] = _Timing(start, finish, duration, cache_hit, workflow_name, row.get("run_url", ""))
 
     if not attempts:
         raise _error(path, header_line, "run_id", "add at least one complete attempt below the header")
@@ -203,7 +205,10 @@ def compare_runs(path, needs_path, gate, scenarios, cache_job):
             for workflow, scenario in zip(workflows, scenarios)
         )
         cache_hit = timings[cache_job].cache_hit if cache_job is not None else ""
-        runs.append(Run(key, timings[gate].workflow_name, start, finish, cache_hit, observed_ms, baseline, projections))
+        urls = {timing.run_url for timing in timings.values() if timing.run_url}
+        run_url = next(iter(urls)) if len(urls) == 1 else ""
+        runs.append(Run(key, timings[gate].workflow_name, start, finish, cache_hit, observed_ms, baseline,
+                        projections, run_url))
     return runs
 
 
@@ -221,17 +226,23 @@ def csv_text(runs, gate, scenarios, cache_job):
         # Keep labels as text when a spreadsheet would read them as formulas.
         return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
 
+    optional = {
+        "Run URL": any(run.run_url for run in runs),
+        "Workflow name": any(run.workflow_name for run in runs),
+        "Cache job": bool(cache_job),
+        "Cache hit": any(run.cache_hit for run in runs),
+    }
+    indices = [index for index, name in enumerate(_CSV_COLUMNS) if optional.get(name, True)]
     output = StringIO(newline="")
     output.write("\ufeff")
     writer = csv.writer(output)
-    writer.writerow(_CSV_COLUMNS)
+    writer.writerow([_CSV_COLUMNS[index] for index in indices])
     for run in runs:
-        row = [*run.key, label(run.workflow_name), label(gate), _utc(run.first_start), _utc(run.gate_finish),
+        row = [*run.key, label(run.run_url), label(run.workflow_name), label(gate), _utc(run.first_start), _utc(run.gate_finish),
                label(cache_job or ""), run.cache_hit, _seconds_cell(run.observed), _seconds_cell(run.baseline)]
         for scenario, projected in zip(scenarios, run.projected):
-            row.extend((label(scenario.name), f"{scenario.speedup}x", label("; ".join(scenario.targets)),
-                        _seconds_cell(projected), _seconds_cell(run.baseline - projected)))
-        writer.writerow(row)
+            row.extend((label(scenario.name), _seconds_cell(projected), _seconds_cell(run.baseline - projected)))
+        writer.writerow([row[index] for index in indices])
     return output.getvalue()
 
 
@@ -273,21 +284,22 @@ def summary(runs, gate, scenarios, cache_job, *, markdown):
 
     lines = [conclusion, "", scope, "",
              "Observed gate time runs from the first job start to the gate finish. It includes intervening waits.",
-             "Modeled times use job durations and dependencies and assume no runner queue. P50 is the median. P90 uses nearest rank.",
+             "Modeled times use job durations and dependencies and assume no runner queue. "
+             "All times and savings are in seconds. P50 is the median. P90 uses nearest rank.",
              ""]
     for scenario in scenarios:
         lines.append(f"- {label(scenario.name)} at {scenario.speedup}x: {', '.join(map(label, scenario.targets))}.")
-    lines.extend(("", table_row("Gate time", "Attempts", "P50 (s)", "P90 (s)", "Median saving per attempt (s)",
-                                "P90 drop (s)", "No saving"), table_row(*(["---"] * 7)),
-                  table_row("Observed gate time", count, seconds(median(observed)), seconds(_p90(observed)), "", "", ""),
-                  table_row("Modeled baseline", count, seconds(median(baseline)), seconds(baseline_p90), "", "", "")))
+    lines.extend(("", table_row("Gate time", "P50", "P90", "Median saving per attempt",
+                                "P90 drop", "Attempts with no saving"), table_row(*(["---"] * 6)),
+                  table_row("Observed gate time", seconds(median(observed)), seconds(_p90(observed)), "", "", ""),
+                  table_row("Modeled baseline", seconds(median(baseline)), seconds(baseline_p90), "", "", "")))
     for scenario, values, saved, p90 in zip(scenarios, projected, savings, p90s):
-        lines.append(table_row(label(scenario.name), count, seconds(median(values)), seconds(p90), seconds(median(saved)),
+        lines.append(table_row(label(scenario.name), seconds(median(values)), seconds(p90), seconds(median(saved)),
                                seconds(baseline_p90 - p90), saved.count(0)))
 
     if cache_job is not None:
         lines.extend(("", f"Median saving per attempt by recorded cache hit for {label(cache_job)}.", "",
-                      table_row("Cache hit", "Attempts", *(f"{label(s.name)} (s)" for s in scenarios)),
+                      table_row("Cache hit", "Attempts", *(label(scenario.name) for scenario in scenarios)),
                       table_row(*(["---"] * 4))))
         for flag in ("No", "Yes", "Unknown"):
             indices = [i for i, run in enumerate(runs) if run.cache_hit == flag]

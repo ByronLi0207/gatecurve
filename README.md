@@ -54,9 +54,9 @@ The HTML report opens at 2× speedup, with a modeled time of 300 seconds. Select
 | Try the built-in example | `gatecurve demo` | [Built-in example](docs/usage.md#try-the-built-in-example) |
 | Share results from a timing spreadsheet | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` | Save [release-workflow.csv](examples/release-workflow.csv) in your working directory. [Timing spreadsheet](docs/usage.md#analyze-a-timing-spreadsheet) |
 | Estimate when a release gate will finish | `gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown` | Run from the repository checkout root. [Release gate](docs/usage.md#estimate-a-speedup-at-a-release-gate) |
-| Compare two speedups across release runs | `gatecurve compare-runs --help` | [Weekly comparison](docs/usage.md#compare-speedups-across-release-runs) |
-| Replay the archived Black run offline | Follow the [offline replay steps](examples/real-actions/README.md#reproduce-offline). | Run from the repository checkout root. |
-| Time a pytest-bdd release | `gatecurve analyze workflow.json --provenance provenance.json --output-dir out` | Prepare the inputs in the [pytest-bdd case](docs/case-pytest-bdd.md). |
+| Compare two speedups across release runs | `gatecurve compare-runs examples/weekly-ci-jobs.csv --needs examples/weekly-release-needs.json --finish-at release-gate --scenario Cache 1.5 image-amd64 --scenario Shards 1.25 integration-01 integration-02 integration-03 integration-04 --cache-job image-amd64 --output weekly.csv --format markdown` | Run from the repository checkout root. [Weekly comparison](docs/usage.md#compare-speedups-across-release-runs) |
+| Replay the archived Black run offline | `gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json --output build/black-input/workflow.json --provenance-output build/black-input/provenance.json && gatecurve analyze build/black-input/workflow.json --output-dir build/black --provenance build/black-input/provenance.json --title "Black CI on Windows ARM"` | Run from the repository checkout root. [Offline replay](examples/real-actions/README.md#reproduce-offline) |
+| Time a pytest-bdd release | `gatecurve analyze examples/pytest-bdd/workflow.json --provenance examples/pytest-bdd/provenance.json --output-dir out` | Run from the repository checkout root. [pytest-bdd case](docs/case-pytest-bdd.md) |
 
 See the guides to [public Actions capture](docs/actions.md) and [report verification and scale checks](docs/method.md).
 

@@ -83,9 +83,9 @@ gatecurve compare-runs examples/weekly-ci-jobs.csv \
   --cache-job image-amd64 --output weekly.csv --format markdown
 ```
 
-The command writes one CSV row per run ID and attempt. The CSV includes the gate, the sampled timestamps, both sets of targets and speedups, and times in seconds. It uses UTF-8 with a byte order mark for Excel. If IDs have leading zeros or more than 15 digits, import the ID column as text to preserve all digits in Excel.
+The command writes one CSV row per run ID and attempt. It includes the gate, UTC timestamps, scenario names, and times and savings in seconds. The Markdown lists the speedups and target jobs once. Optional CSV columns appear when they have values. The file uses UTF-8 with a byte order mark for Excel. If IDs have leading zeros or more than 15 digits, import the ID column as text to preserve all digits in Excel.
 
-The Markdown goes to standard output for pasting into a ticket. The file location goes to standard error in Markdown mode. Without `--format markdown`, the terminal prints the conclusion, the sample range, and `Saved run comparison: weekly.csv`.
+The Markdown goes to standard output for pasting into a ticket. The file location goes to standard error in Markdown mode. Without `--format markdown`, the terminal prints the conclusion, `Saved run comparison: weekly.csv`, and the sample range.
 
 ```markdown
 Lower modeled P90 for release-gate: Cache at 947 s (down 360 s from 1,307 s).
@@ -93,21 +93,21 @@ Lower modeled P90 for release-gate: Cache at 947 s (down 360 s from 1,307 s).
 Compared 12 attempts from 2026-11-30T16:15:07Z to 2026-12-06T04:39:46Z.
 
 Observed gate time runs from the first job start to the gate finish. It includes intervening waits.
-Modeled times use job durations and dependencies and assume no runner queue. P50 is the median. P90 uses nearest rank.
+Modeled times use job durations and dependencies and assume no runner queue. All times and savings are in seconds. P50 is the median. P90 uses nearest rank.
 
 - Cache at 1.5x: image-amd64.
 - Shards at 1.25x: integration-01, integration-02, integration-03, integration-04.
 
-| Gate time | Attempts | P50 (s) | P90 (s) | Median saving per attempt (s) | P90 drop (s) | No saving |
-| --- | --- | --- | --- | --- | --- | --- |
-| Observed gate time | 12 | 439 | 1,367 |  |  |  |
-| Modeled baseline | 12 | 403 | 1,307 |  |  |  |
-| Cache | 12 | 403 | 947 | 28.667 | 360 | 4 |
-| Shards | 12 | 403 | 1,267.6 | 27.7 | 39.4 | 4 |
+| Gate time | P50 | P90 | Median saving per attempt | P90 drop | Attempts with no saving |
+| --- | --- | --- | --- | --- | --- |
+| Observed gate time | 439 | 1,367 |  |  |  |
+| Modeled baseline | 403 | 1,307 |  |  |  |
+| Cache | 403 | 947 | 28.667 | 360 | 4 |
+| Shards | 403 | 1,267.6 | 27.7 | 39.4 | 4 |
 
 Median saving per attempt by recorded cache hit for image-amd64.
 
-| Cache hit | Attempts | Cache (s) | Shards (s) |
+| Cache hit | Attempts | Cache | Shards |
 | --- | --- | --- | --- |
 | No | 4 | 263 | 38.5 |
 | Yes | 8 | 9 | 9 |
@@ -122,6 +122,7 @@ Use these columns in your job export.
 | `started_at_utc`, `completed_at_utc` | ISO timestamps like `2026-12-01T14:30:00Z` or date and time like `12/01/2026 14:30:00` (month first). Times without an offset are UTC. |
 | `wall_seconds` | Job runtime in seconds, exact to the millisecond. Use a decimal point and quote grouped numbers such as `"1,250"`. |
 | `cache_hit`, `workflow_name`, `conclusion` | Optional. With `--cache-job`, include `cache_hit` and enter `true`, `false`, or a blank for that job. If you include `conclusion`, use `success` for every row. |
+| `run_url` | Optional. Use the link to the exact run attempt. Leave this field blank on jobs without a link. Conflicting links leave the attempt without a URL. |
 
 Header case and spaces can vary. Blank lines and extra columns such as `runner_label` and `queued_at_utc` are allowed. List each job in the JSON map with an array of its prerequisite names. Use `[]` for a job with no prerequisites. Both scenarios use this same map. Each `--scenario` takes a name, a speedup of at least 1, and one or more job names. Quote names with spaces.
 

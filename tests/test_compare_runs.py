@@ -59,16 +59,27 @@ def test_compare_runs_keeps_attempt_keys_and_reports_independent_gate_times(week
     assert main(args + scenarios + ["--cache-job", "image (amd64)", "--format", "markdown"]) == 0
     stdout, stderr = capsys.readouterr()
     assert stdout.startswith("Lower modeled P90 for release-gate: Cache at 115 s (down 20 s from 135 s).")
-    assert "| Observed gate time | 3 | 145 | 170 |" in stdout
-    assert "| Modeled baseline | 3 | 115 | 135 |" in stdout
-    assert "| Cache | 3 | 105 | 115 | 30 | 20 | 1 |" in stdout
-    assert "| Shards | 3 | 105 | 135 | 0 | 0 | 2 |" in stdout
+    assert "| Gate time | P50 | P90 | Median saving per attempt | P90 drop | Attempts with no saving |" in stdout
+    assert "All times and savings are in seconds." in stdout
+    assert "| Observed gate time | 145 | 170 |" in stdout
+    assert "| Modeled baseline | 115 | 135 |" in stdout
+    assert "| Cache | 105 | 115 | 30 | 20 | 1 |" in stdout
+    assert "| Shards | 105 | 135 | 0 | 0 | 2 |" in stdout
     assert "| No | 2 | 30 | 0 |" in stdout
+    assert "- Cache at 1.5x: image (amd64)." in stdout
+    assert "- Shards at 5/4x: integration 01, integration 02." in stdout
     assert "queue" in stdout and "nearest rank" in stdout
     assert stderr == f"Saved run comparison: {output}\n"
     assert output.read_bytes().startswith(b"\xef\xbb\xbf")
     with output.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+        reader = csv.DictReader(stream)
+        rows = list(reader)
+    assert reader.fieldnames == [
+        "Run ID", "Run attempt", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
+        "Cache job", "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
+        "Scenario 1", "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
+        "Scenario 2", "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
+    ]
     assert [(row["Run ID"], row["Run attempt"]) for row in rows] == [("000123", "1"), ("000123", "2"), ("000124", "1")]
     # Each gate has 10 + 5 seconds of serial work. Between them take the
     # maximum of the parallel branches, dividing only the selected jobs.
@@ -77,11 +88,36 @@ def test_compare_runs_keeps_attempt_keys_and_reports_independent_gate_times(week
     for row, times in zip(rows, expected):
         assert tuple(float(row[column]) for column in columns) == pytest.approx(times)
         assert row["Gate job"] == "release-gate"
-        assert row["Scenario 1 target jobs"] == "image (amd64)"
-        assert row["Scenario 2 target jobs"] == "integration 01; integration 02"
-        assert row["Scenario 1 speedup"] == "1.5x" and row["Scenario 2 speedup"] == "5/4x"
+        assert (row["Scenario 1"], row["Scenario 2"]) == ("Cache", "Shards")
     assert rows[0]["First job start (UTC)"] == "2026-12-01T10:00:00Z"
     assert rows[0]["Gate finish (UTC)"] == "2026-12-01T10:02:10Z"
+
+
+def test_compare_runs_keeps_unambiguous_links_by_attempt(weekly):
+    source, _, output, args, scenarios = weekly
+    first = "https://example.org/runs/000123/attempts/1"
+    second = "https://example.org/runs/000123/attempts/2"
+    links = {
+        ("000123", "1", "checkout"): first,
+        ("000123", "2", "publish"): second,
+        ("000124", "1", "checkout"): "https://example.org/runs/000124",
+        ("000124", "1", "publish"): "https://example.org/runs/000124/attempts/1",
+    }
+    with source.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream)
+        header, *records = reader
+    with source.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([*header, "run_url"])
+        for record in records:
+            writer.writerow([*record, links.get(tuple(record[:3]), "")] if record else [])
+
+    assert main(args + scenarios) == 0
+    with output.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [(row["Run ID"], row["Run attempt"], row["Run URL"]) for row in rows] == [
+        ("000123", "1", first), ("000123", "2", second), ("000124", "1", ""),
+    ]
 
 
 @pytest.mark.parametrize(("before", "after", "location", "fix"), [
@@ -117,8 +153,13 @@ def test_text_summary_and_output_collision(weekly, capsys):
     assert main(args + scenarios) == 0
     stdout, stderr = capsys.readouterr()
     assert not stderr
-    assert stdout.splitlines()[0].startswith("Lower modeled P90")
-    assert stdout.splitlines()[-1] == f"Saved run comparison: {output}"
+    conclusion, saved, scope = stdout.splitlines()
+    assert conclusion.startswith("Lower modeled P90")
+    assert saved == f"Saved run comparison: {output}"
+    assert scope.startswith("Compared 3 attempts")
+    with output.open(encoding="utf-8-sig", newline="") as stream:
+        columns = next(csv.reader(stream))
+    assert "Cache hit" not in columns and "Cache job" not in columns
     original = source.read_bytes()
     assert main(args[:-1] + [str(source)] + scenarios) == 2
     assert "would overwrite an input" in capsys.readouterr().err
@@ -136,11 +177,13 @@ def test_documented_export_and_nearest_rank_p90(tmp_path, capsys):
     ]) == 0
     stdout, _ = capsys.readouterr()
     # The 11th of 12 sorted gate times is P90, even though the slowest attempt was 1,465 s.
-    assert "| Modeled baseline | 12 | 403 | 1,307 |" in stdout
+    assert "| Modeled baseline | 403 | 1,307 |" in stdout
     assert "| No | 4 | 263 | 38.5 |" in stdout
     with output.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+        reader = csv.DictReader(stream)
+        rows = list(reader)
     assert len(rows) == 12
+    assert len(reader.fieldnames) == 16
     assert rows[0]["Workflow name"] == "Synthetic release example"
     assert float(rows[0]["Scenario 1 gate time (s)"]) == pytest.approx(3145 / 3)
 
