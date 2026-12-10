@@ -21,11 +21,14 @@
         <p>Speed up selected jobs and see which dependency path sets the finish time.</p>
         $archive_source
       </div>
-      <dl class="inventory">
-        <div><dt>Jobs</dt><dd>$jobs</dd></div>
-        <div><dt>Targeted</dt><dd>$targets</dd></div>
-        <div><dt>Switches</dt><dd>$switches</dd></div>
-      </dl>
+      <div>
+        <dl class="inventory">
+          <div><dt>Jobs</dt><dd>$jobs</dd></div>
+          <div><dt>Targeted</dt><dd>$targets</dd></div>
+          <div><dt>Switches</dt><dd>$switches</dd></div>
+        </dl>
+        $target_inventory
+      </div>
     </section>
 
     <section class="metrics" aria-label="Pipeline duration metrics">

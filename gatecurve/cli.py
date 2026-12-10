@@ -14,6 +14,7 @@ from . import __version__
 from .actions import draft_plan, import_actions_with_provenance
 from .actions_capture import capture_public_attempt, read_workflow_yaml
 from .actions_topology import infer_draft_plan
+from .compare_runs import Scenario, compare_runs, csv_text, summary as run_summary
 from .core import Workflow, sweep, verify
 from .csv_input import read_workflow_csv
 from .demo import demo_workflow
@@ -76,6 +77,36 @@ class _StoreOnce(argparse.Action):
         if getattr(namespace, self.dest) is not None:
             raise argparse.ArgumentError(self, "use this option only once")
         setattr(namespace, self.dest, values)
+
+
+def _compare_runs(arguments):
+    if len(arguments.scenario) != 2:
+        raise ValueError("give exactly two --scenario NAME SPEEDUP JOB [JOB ...] options")
+    scenarios = []
+    for fields in arguments.scenario:
+        if len(fields) < 3 or not fields[0].strip():
+            raise ValueError("each --scenario needs a name, a speedup, and at least one target job")
+        name, speedup, *jobs = fields
+        if len(set(jobs)) != len(jobs):
+            raise ValueError(f"--scenario {name!r} repeats a target. List each target job once.")
+        try:
+            retained = 1 / Fraction(_speedup_factor(speedup))
+        except (argparse.ArgumentTypeError, ValueError) as exc:
+            raise ValueError(f"--scenario {name!r}: {exc}") from exc
+        scenarios.append(Scenario(name.strip(), speedup, retained, tuple(jobs)))
+    if scenarios[0].name.casefold() == scenarios[1].name.casefold():
+        raise ValueError("give the two scenarios different names")
+
+    output = arguments.output
+    check_destinations([output], [arguments.jobs, arguments.needs])
+    gate = arguments.finish_at
+    cache_job = arguments.cache_job
+    runs = compare_runs(arguments.jobs, arguments.needs, gate, scenarios, cache_job)
+    markdown = arguments.format == "markdown"
+    summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown)
+    _write(output, csv_text(runs, gate, scenarios, cache_job))
+    print(summary, flush=True)
+    print(f"Saved run comparison: {output}", file=sys.stderr if markdown else sys.stdout)
 
 
 def _finish_at_workflow(workflow: Workflow, job_id: str, source: Path) -> Workflow:
@@ -259,6 +290,18 @@ def _parser():
     )
     analyze.add_argument("--details", action="store_true", help="show exact ratios and save a verifiable snapshot")
 
+    compare = commands.add_parser("compare-runs", help="compare two speedups across CI run attempts")
+    compare.add_argument("jobs", type=Path, help="CSV export with one row per job in each attempt")
+    compare.add_argument("--needs", type=Path, required=True, help="JSON map from job names to prerequisite names")
+    compare.add_argument("--finish-at", metavar="JOB", required=True, action=_StoreOnce, help="job that marks the gate finish")
+    compare.add_argument(
+        "--scenario", metavar="VALUE", nargs="+", action="append", required=True,
+        help="give NAME SPEEDUP JOB [JOB ...] twice, once for each scenario",
+    )
+    compare.add_argument("--cache-job", metavar="JOB", action=_StoreOnce, help="group by the recorded cache hit for this job")
+    compare.add_argument("--output", type=Path, required=True, help="write the per-attempt CSV here")
+    compare.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
+
     draft = commands.add_parser("draft-actions-plan", help="draft job names and IDs from an archived attempt")
     draft.add_argument("jobs", type=Path)
     draft.add_argument("--output", type=Path, required=True)
@@ -291,6 +334,8 @@ def main(argv=None) -> int:
     try:
         if arguments.command == "demo":
             _generate(demo_workflow(), arguments.output_dir, "Release pipeline", details=arguments.details)
+        elif arguments.command == "compare-runs":
+            _compare_runs(arguments)
         elif arguments.command == "capture-actions-plan":
             output = arguments.output_dir
             draft_path = output / "plan.json"

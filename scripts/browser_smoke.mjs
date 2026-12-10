@@ -71,8 +71,16 @@ try {
   await demo.close();
 
   const mobile = await openReport(demoPath, { width: 390, height: 844 });
+  const targetedJobs = mobile.locator("#targeted-jobs");
+  const targetList = targetedJobs.locator("ul");
+  assert.equal(await targetList.isVisible(), false);
+  await targetedJobs.locator("summary").press("Enter");
+  assert.equal(await targetList.isVisible(), true);
+  assert.deepEqual(await targetList.locator("li").allTextContents(), ["compile-native", "unit-tests", "docs-build"]);
   const fits = await mobile.evaluate(() => document.documentElement.scrollWidth === innerWidth);
   assert.equal(fits, true, "The report must fit the mobile viewport");
+  await targetedJobs.locator("summary").press("Enter");
+  assert.equal(await targetList.isVisible(), false);
   await mobile.close();
 
   if (halfSwitchPath) {
@@ -207,7 +215,7 @@ try {
   }
   assert.deepEqual(errors, [], "The standalone reports must load without browser errors");
   assert.equal(requests.every((url) => url.startsWith("file:") || url.startsWith("data:")), true);
-  console.log("Offline report browser smoke passed (keyboard, exact switch with both paths, interval, mobile)" +
+  console.log("Offline report browser smoke passed (keyboard, exact switch with both paths, interval, mobile target list)" +
     (halfSwitchPath ? "; fractional milliseconds and tick labels passed" : "") +
     (sevenRegimesPath ? "; seven regimes with a reused palette passed" : "") +
     (nearCapPath ? "; 10,000 witness rows reused with a short announcement" : "") +

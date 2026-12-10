@@ -131,3 +131,38 @@ def test_report_escapes_optional_display_labels_and_keeps_stable_ids():
     assert 'ID: arm-job' in report
     payload = json.loads(re.search(r'<script id="gatecurve-data" type="application/json">(.*?)</script>', report)[1])
     assert payload["jobs"]["arm-job"]["label"] == label
+
+
+def test_report_shows_a_single_target_even_when_a_different_job_is_critical():
+    provenance = {
+        "run_id": 123456,
+        "run_attempt": 2,
+        "job_labels": {"arm-job": "ARM tests <release>"},
+    }
+    report = render((Job("arm-job", 1500, target=True), Job("other", 1000)), provenance)
+    primary = re.search(r'<ol class="path" id="path">(.*?)</ol>', report, re.DOTALL)[1]
+    assert "ARM tests" not in primary
+    assert '<dt>Targeted</dt><dd>1</dd>' in report
+    assert re.search(r'<p id="targeted-jobs"[^>]*>Target job · ARM tests &lt;release&gt;</p>', report)
+
+
+def test_report_lists_only_targeted_jobs_in_the_disclosure():
+    provenance = {
+        "run_id": 123456,
+        "run_attempt": 2,
+        "job_labels": {"arm-job": "ARM & Linux tests"},
+    }
+    report = render(
+        (Job("arm-job", 1500, target=True), Job("build", 1000, target=True), Job("other", 1000)),
+        provenance,
+    )
+    assert '<dt>Targeted</dt><dd>2</dd>' in report
+    details = re.search(r'<details id="targeted-jobs"[^>]*>(.*?)</details>', report, re.DOTALL)
+    assert details
+    assert re.findall(r'<li>(.*?)</li>', details[1]) == ["ARM &amp; Linux tests", "build"]
+
+
+def test_report_leaves_the_target_count_at_zero_without_a_disclosure():
+    report = render((Job("build", 1000),))
+    assert '<dt>Targeted</dt><dd>0</dd>' in report
+    assert 'id="targeted-jobs"' not in report

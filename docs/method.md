@@ -55,8 +55,8 @@ Target jobs: build
 
 With unlimited speedup the pipeline approaches 150 s.
 
-Saved workflow: out/.gatecurve-generations/71dc70d2fc80bfad4f96a9bbce67d81ebb7d02fe3959ebae831d15f2d4c4f9f9/workflow.json
-Saved certificate: out/.gatecurve-generations/71dc70d2fc80bfad4f96a9bbce67d81ebb7d02fe3959ebae831d15f2d4c4f9f9/certificate.json
+Saved workflow: out/.gatecurve-generations/11e0bdd2dabcac0fc5fcd78f12c728f2fb7e1917583869dc2896367ec8020cc6/workflow.json
+Saved certificate: out/.gatecurve-generations/11e0bdd2dabcac0fc5fcd78f12c728f2fb7e1917583869dc2896367ec8020cc6/certificate.json
 ```
 
 Then check the saved calculation and report.

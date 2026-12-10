@@ -1,0 +1,38 @@
+{
+  "checkout": [],
+  "image-amd64": [
+    "checkout"
+  ],
+  "image-arm64": [
+    "checkout"
+  ],
+  "integration-01": [
+    "image-amd64"
+  ],
+  "integration-02": [
+    "image-amd64"
+  ],
+  "integration-03": [
+    "image-amd64"
+  ],
+  "integration-04": [
+    "image-amd64"
+  ],
+  "security scan (arm64)": [
+    "image-arm64"
+  ],
+  "docs": [
+    "checkout"
+  ],
+  "release-gate": [
+    "integration-01",
+    "integration-02",
+    "integration-03",
+    "integration-04",
+    "security scan (arm64)",
+    "docs"
+  ],
+  "publish-artifacts": [
+    "release-gate"
+  ]
+}

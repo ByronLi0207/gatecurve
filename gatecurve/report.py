@@ -47,6 +47,18 @@ def _job_count(path) -> str:
     return f"{len(path):,} job" + ("s" if len(path) != 1 else "")
 
 
+def _target_inventory(names: list[str]) -> str:
+    if not names:
+        return ""
+    if len(names) == 1:
+        return f'<p id="targeted-jobs" class="path-summary">Target job · {html.escape(names[0])}</p>'
+    items = "".join(f"<li>{html.escape(name)}</li>" for name in names)
+    return (
+        '<details id="targeted-jobs" class="path-summary">'
+        f"<summary>Show targeted jobs</summary><ul>{items}</ul></details>"
+    )
+
+
 def _initial_path_rows(path, jobs, labels, selected) -> str:
     if len(path) > INLINE_PATH_LIMIT:
         return ""
@@ -135,6 +147,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         job_id: label for job_id, label in (provenance or {}).get("job_labels", {}).items()
         if label != job_id
     }
+    target_names = [job_labels.get(job.id, job.id) for job in workflow.jobs if job.target]
     path_prefix = _shared_prefix([segment.path for segment in chart_segments])
     long_active = len(active.path) > INLINE_PATH_LIMIT
     long_tied = tied is not None and len(tied.path) > INLINE_PATH_LIMIT
@@ -220,7 +233,8 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         script=assets.joinpath("report.js").read_text(encoding="utf-8"),
         payload=payload,
         jobs=len(jobs),
-        targets=sum(job.target for job in jobs.values()),
+        targets=len(target_names),
+        target_inventory=_target_inventory(target_names),
         switches=switch_count,
         baseline=format_seconds(baseline),
         archive_source=archive_source,

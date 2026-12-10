@@ -1,0 +1,133 @@
+run_id,run_attempt,job_name,runner_label,cache_hit,queued_at_utc,started_at_utc,completed_at_utc,wall_seconds,conclusion,workflow_name
+52001000101,1,checkout,linux-amd64,,2026-11-30T16:15:00Z,2026-11-30T16:15:07Z,2026-11-30T16:15:26Z,19,success,Synthetic release example
+52001000101,1,image-amd64,linux-amd64,false,2026-11-30T16:15:26Z,2026-11-30T16:15:39Z,2026-11-30T16:36:29Z,"1,250",success,Synthetic release example
+52001000101,1,image-arm64,linux-arm64,,2026-11-30T16:15:26Z,2026-11-30T16:15:31Z,2026-11-30T16:20:19Z,288,success,Synthetic release example
+52001000101,1,integration-01,linux-amd64,,2026-11-30T16:36:29Z,2026-11-30T16:36:49Z,2026-11-30T16:39:28Z,159,success,Synthetic release example
+52001000101,1,integration-02,linux-amd64,,2026-11-30T16:36:29Z,2026-11-30T16:36:50Z,2026-11-30T16:39:44Z,174,success,Synthetic release example
+52001000101,1,integration-03,linux-amd64,,2026-11-30T16:36:29Z,2026-11-30T16:36:40Z,2026-11-30T16:39:27Z,167,success,Synthetic release example
+52001000101,1,integration-04,linux-amd64,,2026-11-30T16:36:29Z,2026-11-30T16:36:47Z,2026-11-30T16:39:49Z,182,success,Synthetic release example
+52001000101,1,security scan (arm64),linux-arm64,,2026-11-30T16:20:19Z,2026-11-30T16:20:40Z,2026-11-30T16:22:09Z,89,success,Synthetic release example
+52001000101,1,docs,linux-amd64,,2026-11-30T16:15:26Z,2026-11-30T16:15:31Z,2026-11-30T16:16:51Z,80,success,Synthetic release example
+52001000101,1,release-gate,linux-amd64,,2026-11-30T16:39:49Z,2026-11-30T16:39:59Z,2026-11-30T16:40:13Z,14,success,Synthetic release example
+52001000101,1,publish-artifacts,linux-amd64,,2026-11-30T16:40:13Z,2026-11-30T16:40:21Z,2026-11-30T16:41:37Z,76,success,Synthetic release example
+52001000102,1,checkout,linux-amd64,,2026-12-01T04:21:00Z,2026-12-01T04:21:26Z,2026-12-01T04:21:46Z,20,success,Synthetic release example
+52001000102,1,image-amd64,linux-amd64,true,2026-12-01T04:21:46Z,2026-12-01T04:22:09Z,2026-12-01T04:23:51Z,102,success,Synthetic release example
+52001000102,1,image-arm64,linux-arm64,,2026-12-01T04:21:46Z,2026-12-01T04:21:50Z,2026-12-01T04:26:54Z,304,success,Synthetic release example
+52001000102,1,integration-01,linux-amd64,,2026-12-01T04:23:51Z,2026-12-01T04:24:14Z,2026-12-01T04:26:57Z,163,success,Synthetic release example
+52001000102,1,integration-02,linux-amd64,,2026-12-01T04:23:51Z,2026-12-01T04:24:07Z,2026-12-01T04:27:06Z,179,success,Synthetic release example
+52001000102,1,integration-03,linux-amd64,,2026-12-01T04:23:51Z,2026-12-01T04:23:54Z,2026-12-01T04:26:33Z,159,success,Synthetic release example
+52001000102,1,integration-04,linux-amd64,,2026-12-01T04:23:51Z,2026-12-01T04:23:55Z,2026-12-01T04:26:36Z,161,success,Synthetic release example
+52001000102,1,security scan (arm64),linux-arm64,,2026-12-01T04:26:54Z,2026-12-01T04:27:11Z,2026-12-01T04:28:34Z,83,success,Synthetic release example
+52001000102,1,docs,linux-amd64,,2026-12-01T04:21:46Z,2026-12-01T04:22:06Z,2026-12-01T04:23:23Z,77,success,Synthetic release example
+52001000102,1,release-gate,linux-amd64,,2026-12-01T04:28:34Z,2026-12-01T04:28:36Z,2026-12-01T04:28:48Z,12,success,Synthetic release example
+52001000102,1,publish-artifacts,linux-amd64,,2026-12-01T04:28:48Z,2026-12-01T04:29:06Z,2026-12-01T04:30:25Z,79,success,Synthetic release example
+52001000103,1,checkout,linux-amd64,,2026-12-01T16:00:00Z,2026-12-01T16:00:06Z,2026-12-01T16:00:23Z,17,success,Synthetic release example
+52001000103,1,image-amd64,linux-amd64,true,2026-12-01T16:00:23Z,2026-12-01T16:00:39Z,2026-12-01T16:02:34Z,115,success,Synthetic release example
+52001000103,1,image-arm64,linux-arm64,,2026-12-01T16:00:23Z,2026-12-01T16:00:45Z,2026-12-01T16:03:44Z,179,success,Synthetic release example
+52001000103,1,integration-01,linux-amd64,,2026-12-01T16:02:34Z,2026-12-01T16:02:45Z,2026-12-01T16:05:34Z,169,success,Synthetic release example
+52001000103,1,integration-02,linux-amd64,,2026-12-01T16:02:34Z,2026-12-01T16:02:57Z,2026-12-01T16:05:48Z,171,success,Synthetic release example
+52001000103,1,integration-03,linux-amd64,,2026-12-01T16:02:34Z,2026-12-01T16:02:48Z,2026-12-01T16:05:50Z,182,success,Synthetic release example
+52001000103,1,integration-04,linux-amd64,,2026-12-01T16:02:34Z,2026-12-01T16:03:00Z,2026-12-01T16:05:40Z,160,success,Synthetic release example
+52001000103,1,security scan (arm64),linux-arm64,,2026-12-01T16:03:44Z,2026-12-01T16:03:59Z,2026-12-01T16:05:16Z,77,success,Synthetic release example
+52001000103,1,docs,linux-amd64,,2026-12-01T16:00:23Z,2026-12-01T16:00:49Z,2026-12-01T16:02:12Z,83,success,Synthetic release example
+52001000103,1,release-gate,linux-amd64,,2026-12-01T16:05:50Z,2026-12-01T16:05:56Z,2026-12-01T16:06:09Z,13,success,Synthetic release example
+52001000103,1,publish-artifacts,linux-amd64,,2026-12-01T16:06:09Z,2026-12-01T16:06:22Z,2026-12-01T16:07:36Z,74,success,Synthetic release example
+52001000104,1,checkout,linux-amd64,,2026-12-02T04:15:00Z,2026-12-02T04:15:20Z,2026-12-02T04:15:38Z,18,success,Synthetic release example
+52001000104,1,image-amd64,linux-amd64,false,2026-12-02T04:15:38Z,2026-12-02T04:15:52Z,2026-12-02T04:33:52Z,"1,080",success,Synthetic release example
+52001000104,1,image-arm64,linux-arm64,,2026-12-02T04:15:38Z,2026-12-02T04:16:00Z,2026-12-02T04:20:51Z,291,success,Synthetic release example
+52001000104,1,integration-01,linux-amd64,,2026-12-02T04:33:52Z,2026-12-02T04:34:12Z,2026-12-02T04:37:05Z,173,success,Synthetic release example
+52001000104,1,integration-02,linux-amd64,,2026-12-02T04:33:52Z,2026-12-02T04:34:17Z,2026-12-02T04:37:26Z,189,success,Synthetic release example
+52001000104,1,integration-03,linux-amd64,,2026-12-02T04:33:52Z,2026-12-02T04:34:01Z,2026-12-02T04:36:57Z,176,success,Synthetic release example
+52001000104,1,integration-04,linux-amd64,,2026-12-02T04:33:52Z,2026-12-02T04:34:15Z,2026-12-02T04:37:32Z,197,success,Synthetic release example
+52001000104,1,security scan (arm64),linux-arm64,,2026-12-02T04:20:51Z,2026-12-02T04:21:17Z,2026-12-02T04:22:49Z,92,success,Synthetic release example
+52001000104,1,docs,linux-amd64,,2026-12-02T04:15:38Z,2026-12-02T04:15:48Z,2026-12-02T04:17:14Z,86,success,Synthetic release example
+52001000104,1,release-gate,linux-amd64,,2026-12-02T04:37:32Z,2026-12-02T04:37:55Z,2026-12-02T04:38:07Z,12,success,Synthetic release example
+52001000104,1,publish-artifacts,linux-amd64,,2026-12-02T04:38:07Z,2026-12-02T04:38:18Z,2026-12-02T04:39:30Z,72,success,Synthetic release example
+52001000105,1,checkout,linux-amd64,,2026-12-02T16:17:00Z,2026-12-02T16:17:13Z,2026-12-02T16:17:34Z,21,success,Synthetic release example
+52001000105,1,image-amd64,linux-amd64,true,2026-12-02T16:17:34Z,2026-12-02T16:17:47Z,2026-12-02T16:19:48Z,121,success,Synthetic release example
+52001000105,1,image-arm64,linux-arm64,,2026-12-02T16:17:34Z,2026-12-02T16:17:37Z,2026-12-02T16:20:50Z,193,success,Synthetic release example
+52001000105,1,integration-01,linux-amd64,,2026-12-02T16:19:48Z,2026-12-02T16:20:04Z,2026-12-02T16:23:11Z,187,success,Synthetic release example
+52001000105,1,integration-02,linux-amd64,,2026-12-02T16:19:48Z,2026-12-02T16:20:05Z,2026-12-02T16:23:09Z,184,success,Synthetic release example
+52001000105,1,integration-03,linux-amd64,,2026-12-02T16:19:48Z,2026-12-02T16:20:02Z,2026-12-02T16:22:51Z,169,success,Synthetic release example
+52001000105,1,integration-04,linux-amd64,,2026-12-02T16:19:48Z,2026-12-02T16:20:09Z,2026-12-02T16:23:04Z,175,success,Synthetic release example
+52001000105,1,security scan (arm64),linux-arm64,,2026-12-02T16:20:50Z,2026-12-02T16:21:03Z,2026-12-02T16:22:39Z,96,success,Synthetic release example
+52001000105,1,docs,linux-amd64,,2026-12-02T16:17:34Z,2026-12-02T16:18:00Z,2026-12-02T16:19:28Z,88,success,Synthetic release example
+52001000105,1,release-gate,linux-amd64,,2026-12-02T16:23:11Z,2026-12-02T16:23:37Z,2026-12-02T16:23:48Z,11,success,Synthetic release example
+52001000105,1,publish-artifacts,linux-amd64,,2026-12-02T16:23:48Z,2026-12-02T16:24:02Z,2026-12-02T16:25:20Z,78,success,Synthetic release example
+52001000105,2,checkout,linux-amd64,,2026-12-03T04:33:00Z,2026-12-03T04:33:20Z,2026-12-03T04:33:36Z,16,success,Synthetic release example
+52001000105,2,image-amd64,linux-amd64,true,2026-12-03T04:33:36Z,2026-12-03T04:33:49Z,2026-12-03T04:35:26Z,97,success,Synthetic release example
+52001000105,2,image-arm64,linux-arm64,,2026-12-03T04:33:36Z,2026-12-03T04:33:45Z,2026-12-03T04:38:27Z,282,success,Synthetic release example
+52001000105,2,integration-01,linux-amd64,,2026-12-03T04:35:26Z,2026-12-03T04:35:32Z,2026-12-03T04:38:27Z,175,success,Synthetic release example
+52001000105,2,integration-02,linux-amd64,,2026-12-03T04:35:26Z,2026-12-03T04:35:30Z,2026-12-03T04:38:20Z,170,success,Synthetic release example
+52001000105,2,integration-03,linux-amd64,,2026-12-03T04:35:26Z,2026-12-03T04:35:39Z,2026-12-03T04:38:32Z,173,success,Synthetic release example
+52001000105,2,integration-04,linux-amd64,,2026-12-03T04:35:26Z,2026-12-03T04:35:46Z,2026-12-03T04:38:24Z,158,success,Synthetic release example
+52001000105,2,security scan (arm64),linux-arm64,,2026-12-03T04:38:27Z,2026-12-03T04:38:51Z,2026-12-03T04:40:10Z,79,success,Synthetic release example
+52001000105,2,docs,linux-amd64,,2026-12-03T04:33:36Z,2026-12-03T04:33:41Z,2026-12-03T04:34:57Z,76,success,Synthetic release example
+52001000105,2,release-gate,linux-amd64,,2026-12-03T04:40:10Z,2026-12-03T04:40:12Z,2026-12-03T04:40:23Z,11,success,Synthetic release example
+52001000105,2,publish-artifacts,linux-amd64,,2026-12-03T04:40:23Z,2026-12-03T04:40:36Z,2026-12-03T04:41:51Z,75,success,Synthetic release example
+52001000106,1,checkout,linux-amd64,,2026-12-03T16:12:00Z,2026-12-03T16:12:04Z,2026-12-03T16:12:23Z,19,success,Synthetic release example
+52001000106,1,image-amd64,linux-amd64,false,2026-12-03T16:12:23Z,2026-12-03T16:12:38Z,2026-12-03T16:20:10Z,452,success,Synthetic release example
+52001000106,1,image-arm64,linux-arm64,,2026-12-03T16:12:23Z,2026-12-03T16:12:25Z,2026-12-03T16:17:30Z,305,success,Synthetic release example
+52001000106,1,integration-01,linux-amd64,,2026-12-03T16:20:10Z,2026-12-03T16:20:14Z,2026-12-03T16:23:11Z,177,success,Synthetic release example
+52001000106,1,integration-02,linux-amd64,,2026-12-03T16:20:10Z,2026-12-03T16:20:23Z,2026-12-03T16:23:28Z,185,success,Synthetic release example
+52001000106,1,integration-03,linux-amd64,,2026-12-03T16:20:10Z,2026-12-03T16:20:25Z,2026-12-03T16:23:36Z,191,success,Synthetic release example
+52001000106,1,integration-04,linux-amd64,,2026-12-03T16:20:10Z,2026-12-03T16:20:32Z,2026-12-03T16:23:23Z,171,success,Synthetic release example
+52001000106,1,security scan (arm64),linux-arm64,,2026-12-03T16:17:30Z,2026-12-03T16:17:36Z,2026-12-03T16:19:04Z,88,success,Synthetic release example
+52001000106,1,docs,linux-amd64,,2026-12-03T16:12:23Z,2026-12-03T16:12:46Z,2026-12-03T16:14:17Z,91,success,Synthetic release example
+52001000106,1,release-gate,linux-amd64,,2026-12-03T16:23:36Z,2026-12-03T16:23:50Z,2026-12-03T16:24:03Z,13,success,Synthetic release example
+52001000106,1,publish-artifacts,linux-amd64,,2026-12-03T16:24:03Z,2026-12-03T16:24:16Z,2026-12-03T16:25:29Z,73,success,Synthetic release example
+52001000107,1,checkout,linux-amd64,,2026-12-04T04:44:00Z,2026-12-04T04:44:04Z,2026-12-04T04:44:22Z,18,success,Synthetic release example
+52001000107,1,image-amd64,linux-amd64,true,2026-12-04T04:44:22Z,2026-12-04T04:44:26Z,2026-12-04T04:46:07Z,101,success,Synthetic release example
+52001000107,1,image-arm64,linux-arm64,,2026-12-04T04:44:22Z,2026-12-04T04:44:43Z,2026-12-04T04:48:07Z,204,success,Synthetic release example
+52001000107,1,integration-01,linux-amd64,,2026-12-04T04:46:07Z,2026-12-04T04:46:33Z,2026-12-04T04:49:53Z,200,success,Synthetic release example
+52001000107,1,integration-02,linux-amd64,,2026-12-04T04:46:07Z,2026-12-04T04:46:31Z,2026-12-04T04:49:22Z,171,success,Synthetic release example
+52001000107,1,integration-03,linux-amd64,,2026-12-04T04:46:07Z,2026-12-04T04:46:13Z,2026-12-04T04:49:21Z,188,success,Synthetic release example
+52001000107,1,integration-04,linux-amd64,,2026-12-04T04:46:07Z,2026-12-04T04:46:16Z,2026-12-04T04:49:28Z,192,success,Synthetic release example
+52001000107,1,security scan (arm64),linux-arm64,,2026-12-04T04:48:07Z,2026-12-04T04:48:32Z,2026-12-04T04:49:51Z,79,success,Synthetic release example
+52001000107,1,docs,linux-amd64,,2026-12-04T04:44:22Z,2026-12-04T04:44:28Z,2026-12-04T04:45:57Z,89,success,Synthetic release example
+52001000107,1,release-gate,linux-amd64,,2026-12-04T04:49:53Z,2026-12-04T04:50:11Z,2026-12-04T04:50:23Z,12,success,Synthetic release example
+52001000107,1,publish-artifacts,linux-amd64,,2026-12-04T04:50:23Z,2026-12-04T04:50:34Z,2026-12-04T04:51:51Z,77,success,Synthetic release example
+52001000108,1,checkout,linux-amd64,,2026-12-04T16:25:00Z,2026-12-04T16:25:11Z,2026-12-04T16:25:34Z,23,success,Synthetic release example
+52001000108,1,image-amd64,linux-amd64,true,2026-12-04T16:25:34Z,2026-12-04T16:25:43Z,2026-12-04T16:27:21Z,98,success,Synthetic release example
+52001000108,1,image-arm64,linux-arm64,,2026-12-04T16:25:34Z,2026-12-04T16:25:45Z,2026-12-04T16:30:14Z,269,success,Synthetic release example
+52001000108,1,integration-01,linux-amd64,,2026-12-04T16:27:21Z,2026-12-04T16:27:44Z,2026-12-04T16:30:24Z,160,success,Synthetic release example
+52001000108,1,integration-02,linux-amd64,,2026-12-04T16:27:21Z,2026-12-04T16:27:33Z,2026-12-04T16:30:28Z,175,success,Synthetic release example
+52001000108,1,integration-03,linux-amd64,,2026-12-04T16:27:21Z,2026-12-04T16:27:41Z,2026-12-04T16:30:45Z,184,success,Synthetic release example
+52001000108,1,integration-04,linux-amd64,,2026-12-04T16:27:21Z,2026-12-04T16:27:40Z,2026-12-04T16:30:38Z,178,success,Synthetic release example
+52001000108,1,security scan (arm64),linux-arm64,,2026-12-04T16:30:14Z,2026-12-04T16:30:21Z,2026-12-04T16:32:12Z,111,success,Synthetic release example
+52001000108,1,docs,linux-amd64,,2026-12-04T16:25:34Z,2026-12-04T16:25:47Z,2026-12-04T16:27:23Z,96,success,Synthetic release example
+52001000108,1,release-gate,linux-amd64,,2026-12-04T16:32:12Z,2026-12-04T16:32:16Z,2026-12-04T16:32:27Z,11,success,Synthetic release example
+52001000108,1,publish-artifacts,linux-amd64,,2026-12-04T16:32:27Z,2026-12-04T16:32:49Z,2026-12-04T16:34:02Z,73,success,Synthetic release example
+52001000109,1,checkout,linux-amd64,,2026-12-05T04:36:00Z,2026-12-05T04:36:11Z,2026-12-05T04:36:31Z,20,success,Synthetic release example
+52001000109,1,image-amd64,linux-amd64,false,2026-12-05T04:36:31Z,2026-12-05T04:36:49Z,2026-12-05T04:45:07Z,498,success,Synthetic release example
+52001000109,1,image-arm64,linux-arm64,,2026-12-05T04:36:31Z,2026-12-05T04:36:39Z,2026-12-05T04:41:43Z,304,success,Synthetic release example
+52001000109,1,integration-01,linux-amd64,,2026-12-05T04:45:07Z,2026-12-05T04:45:31Z,2026-12-05T04:48:29Z,178,success,Synthetic release example
+52001000109,1,integration-02,linux-amd64,,2026-12-05T04:45:07Z,2026-12-05T04:45:09Z,2026-12-05T04:48:10Z,181,success,Synthetic release example
+52001000109,1,integration-03,linux-amd64,,2026-12-05T04:45:07Z,2026-12-05T04:45:13Z,2026-12-05T04:48:10Z,177,success,Synthetic release example
+52001000109,1,integration-04,linux-amd64,,2026-12-05T04:45:07Z,2026-12-05T04:45:24Z,2026-12-05T04:48:38Z,194,success,Synthetic release example
+52001000109,1,security scan (arm64),linux-arm64,,2026-12-05T04:41:43Z,2026-12-05T04:41:51Z,2026-12-05T04:43:29Z,98,success,Synthetic release example
+52001000109,1,docs,linux-amd64,,2026-12-05T04:36:31Z,2026-12-05T04:36:41Z,2026-12-05T04:38:02Z,81,success,Synthetic release example
+52001000109,1,release-gate,linux-amd64,,2026-12-05T04:48:38Z,2026-12-05T04:48:47Z,2026-12-05T04:49:02Z,15,success,Synthetic release example
+52001000109,1,publish-artifacts,linux-amd64,,2026-12-05T04:49:02Z,2026-12-05T04:49:27Z,2026-12-05T04:50:38Z,71,success,Synthetic release example
+52001000110,1,checkout,linux-amd64,,2026-12-05T16:07:00Z,2026-12-05T16:07:06Z,2026-12-05T16:07:23Z,17,success,Synthetic release example
+52001000110,1,image-amd64,linux-amd64,true,2026-12-05T16:07:23Z,2026-12-05T16:07:43Z,2026-12-05T16:09:54Z,131,success,Synthetic release example
+52001000110,1,image-arm64,linux-arm64,,2026-12-05T16:07:23Z,2026-12-05T16:07:44Z,2026-12-05T16:11:05Z,201,success,Synthetic release example
+52001000110,1,integration-01,linux-amd64,,2026-12-05T16:09:54Z,2026-12-05T16:10:12Z,2026-12-05T16:13:10Z,178,success,Synthetic release example
+52001000110,1,integration-02,linux-amd64,,2026-12-05T16:09:54Z,2026-12-05T16:10:12Z,2026-12-05T16:13:34.125000Z,202.125,success,Synthetic release example
+52001000110,1,integration-03,linux-amd64,,2026-12-05T16:09:54Z,2026-12-05T16:10:20Z,2026-12-05T16:13:35Z,195,success,Synthetic release example
+52001000110,1,integration-04,linux-amd64,,2026-12-05T16:09:54Z,2026-12-05T16:09:57Z,2026-12-05T16:12:48Z,171,success,Synthetic release example
+52001000110,1,security scan (arm64),linux-arm64,,2026-12-05T16:11:05Z,2026-12-05T16:11:26Z,2026-12-05T16:12:59Z,93,success,Synthetic release example
+52001000110,1,docs,linux-amd64,,2026-12-05T16:07:23Z,2026-12-05T16:07:32Z,2026-12-05T16:08:50Z,78,success,Synthetic release example
+52001000110,1,release-gate,linux-amd64,,2026-12-05T16:13:35Z,2026-12-05T16:13:39Z,2026-12-05T16:13:51Z,12,success,Synthetic release example
+52001000110,1,publish-artifacts,linux-amd64,,2026-12-05T16:13:51Z,2026-12-05T16:14:02Z,2026-12-05T16:15:22Z,80,success,Synthetic release example
+52001000111,1,checkout,linux-amd64,,2026-12-06T04:32:00Z,2026-12-06T04:32:05Z,2026-12-06T04:32:26Z,21,success,Synthetic release example
+52001000111,1,image-amd64,linux-amd64,true,2026-12-06T04:32:26Z,2026-12-06T04:32:38Z,2026-12-06T04:34:24Z,106,success,Synthetic release example
+52001000111,1,image-arm64,linux-arm64,,2026-12-06T04:32:26Z,2026-12-06T04:32:44Z,2026-12-06T04:36:58Z,254,success,Synthetic release example
+52001000111,1,integration-01,linux-amd64,,2026-12-06T04:34:24Z,2026-12-06T04:34:43Z,2026-12-06T04:37:37Z,174,success,Synthetic release example
+52001000111,1,integration-02,linux-amd64,,2026-12-06T04:34:24Z,2026-12-06T04:34:41Z,2026-12-06T04:37:16Z,155,success,Synthetic release example
+52001000111,1,integration-03,linux-amd64,,2026-12-06T04:34:24Z,2026-12-06T04:34:29Z,2026-12-06T04:37:36Z,187,success,Synthetic release example
+52001000111,1,integration-04,linux-amd64,,2026-12-06T04:34:24Z,2026-12-06T04:34:38Z,2026-12-06T04:37:34Z,176,success,Synthetic release example
+52001000111,1,security scan (arm64),linux-arm64,,2026-12-06T04:36:58Z,2026-12-06T04:37:23Z,2026-12-06T04:39:07Z,104,success,Synthetic release example
+52001000111,1,docs,linux-amd64,,2026-12-06T04:32:26Z,2026-12-06T04:32:49Z,2026-12-06T04:34:13Z,84,success,Synthetic release example
+52001000111,1,release-gate,linux-amd64,,2026-12-06T04:39:07Z,2026-12-06T04:39:33Z,2026-12-06T04:39:46Z,13,success,Synthetic release example
+52001000111,1,publish-artifacts,linux-amd64,,2026-12-06T04:39:46Z,2026-12-06T04:39:55Z,2026-12-06T04:41:09Z,74,success,Synthetic release example
