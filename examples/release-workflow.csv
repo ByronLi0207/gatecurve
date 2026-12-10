@@ -1,0 +1,7 @@
+id,duration_s,needs,target
+checkout,18.25,,false
+build-linux,"1,204.5",checkout,true
+integration,180,build-linux,false
+security-scan,581.5,checkout,false
+lint,55.125,checkout,false
+publish,12.75,integration; security-scan; lint,false

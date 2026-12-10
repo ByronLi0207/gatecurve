@@ -1,0 +1,71 @@
+"""Exercise CSV workflow imports through the analyze command."""
+
+import json
+
+import pytest
+
+from gatecurve.cli import main
+
+
+HEADER = "id,duration_s,needs,target\n"
+
+
+def test_analyze_reads_a_spreadsheet_export(tmp_path, capsys):
+    path = tmp_path / "timings.CSV"
+    path.write_bytes((
+        "\r\n"
+        " Notes , TARGET, Duration_S , ID , NeEdS \r\n"
+        "\r\n"
+        '"release\r\ncheck",false,0.004,publish, build ; scan \r\n'
+        "   \r\n"
+        'x,TRUE,"1,024.125",build,\r\n'
+        ",false,8,scan,\r\n"
+    ).encode("utf-8-sig"))
+    output = tmp_path / "analysis"
+
+    assert main(["analyze", str(path), "--output-dir", str(output)]) == 0, capsys.readouterr().err
+
+    pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
+    workflow = json.loads((output / pointer["generation"] / "workflow.json").read_text(encoding="utf-8"))
+    assert workflow == {"jobs": [
+        {"id": "build", "duration_ms": 1024125, "needs": [], "target": True},
+        {"id": "publish", "duration_ms": 4, "needs": ["build", "scan"], "target": False},
+        {"id": "scan", "duration_ms": 8000, "needs": [], "target": False},
+    ]}
+
+
+@pytest.mark.parametrize(("source", "line", "column"), [
+    ("\nID,needs,target\nbuild,,true\n", 2, "'duration_s'"),
+    ("ID,duration_s,Needs,target,id\nbuild,1,,true,duplicate\n", 1, "'id'"),
+    (HEADER + "\nbuild,15,\n", 3, "'target'"),
+    (HEADER + "build,1,024,,true\n", 2, "5"),
+    (HEADER + 'build,"10,24",,true\n', 2, "'duration_s'"),
+    (HEADER + "build,1.0001,,true\n", 2, "'duration_s'"),
+    (HEADER + "build,1,,maybe\n", 2, "'target'"),
+    (HEADER + "build linux,1,,true\n", 2, "'id'"),
+    (HEADER + "build,1,missing,true\n", 2, "'needs'"),
+    ('id,duration_s,needs,target,notes\nprep,1,,false,"first\nsecond"\n\nbuild,no,,true,\n', 5, "'duration_s'"),
+])
+def test_analyze_reports_the_csv_line_and_column(source, line, column, tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(source, encoding="utf-8")
+    output = tmp_path / "analysis"
+
+    assert main(["analyze", str(path), "--output-dir", str(output)]) == 2
+
+    captured = capsys.readouterr()
+    assert f"line {line}" in captured.err
+    assert f"column {column}" in captured.err
+    assert captured.out == ""
+    assert not output.exists()
+
+
+def test_analyze_rejects_a_broken_csv_record(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(HEADER + '\n"build,1,,true\n', encoding="utf-8")
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 3" in error
+    assert "column" in error

@@ -56,6 +56,30 @@ Both commands also write `report.html` to the output folder. It shows the same c
 
 ![The report for the built-in example: pipeline duration against the remaining share of the target jobs' time, with the critical path at the selected speedup.](docs/gatecurve-report.png)
 
+## From a timing spreadsheet
+
+Use a UTF-8 CSV with `id,duration_s,needs,target` headers. Header names are case-insensitive, and extra named columns are allowed. Separate dependencies with semicolons and leave `needs` empty for jobs without dependencies. Use `true` or `false` (or `1` or `0`) in `target`. Durations must be exact to the millisecond. Quote grouped durations such as `"1,204.5"`.
+
+Copy [release-workflow.csv](examples/release-workflow.csv) into your working directory.
+
+```sh
+gatecurve analyze release-workflow.csv --format markdown --output-dir out
+```
+
+```text
+Pipeline time now: 1,415.5 s. Limited by: `checkout` > `build-linux` > `integration` > `publish`
+
+Target jobs: `build-linux`
+
+| Speedup of target jobs | Pipeline time | Then limited by |
+| --- | --- | --- |
+| 3x | 612.5 s | `checkout` > `security-scan` > `publish` |
+
+Beyond that the target jobs no longer matter: the pipeline stays at 612.5 s.
+```
+
+Paste the Markdown from standard output into a pull request or ticket. The HTML report is saved to `out/report.html`.
+
 ## From a GitHub Actions run
 
 `gatecurve capture-actions-plan OWNER/REPO RUN_ID ATTEMPT` reads the job timings of a public run and drafts the dependency list from the workflow file. You check the draft, mark the target jobs, and import it. The steps are in [docs/actions.md](docs/actions.md).

@@ -1,0 +1,109 @@
+"""Read a job timing worksheet into the existing workflow model."""
+
+import csv
+import re
+from pathlib import Path
+
+from .core import Job, Workflow, _JOB_ID, _MAX_DURATION_MS
+
+
+_COLUMNS = ("id", "duration_s", "needs", "target")
+_SECONDS = re.compile(r"([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]+))?")
+_TARGET = {"true": True, "false": False, "1": True, "0": False}
+
+
+def _error(path, line, column, message):
+    label = "unknown" if column is None else repr(column)
+    return ValueError(f"{path}: line {line}, column {label}: {message}")
+
+
+def _rows(stream, path):
+    reader = csv.reader(stream, strict=True, skipinitialspace=True)
+    while True:
+        line = reader.line_num + 1
+        try:
+            cells = next(reader)
+        except StopIteration:
+            return
+        except csv.Error as exc:
+            raise _error(path, line, None, f"malformed CSV record ({exc})") from exc
+        cells = [cell.strip() for cell in cells]
+        if cells and cells != [""]:
+            yield line, cells
+
+
+def _milliseconds(seconds):
+    match = _SECONDS.fullmatch(seconds)
+    if match is None:
+        raise ValueError("expected nonnegative decimal seconds with optional comma grouping")
+    whole = match[1].replace(",", "").lstrip("0")
+    fraction = (match[2] or "").rstrip("0")
+    if len(fraction) > 3:
+        raise ValueError("seconds must be a whole number of milliseconds")
+    # Check length before converting an out-of-range integer.
+    max_seconds = _MAX_DURATION_MS // 1000
+    limit = f"seconds must be between 0 and {max_seconds:,}"
+    if len(whole) > len(str(max_seconds)):
+        raise ValueError(limit)
+    milliseconds = int(whole or "0") * 1000 + int(fraction.ljust(3, "0"))
+    if milliseconds > _MAX_DURATION_MS:
+        raise ValueError(limit)
+    return milliseconds
+
+
+def read_workflow_csv(path: Path) -> Workflow:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = _rows(stream, path)
+        header_line, header = next(rows, (1, []))
+        header = [cell.casefold() for cell in header]
+        columns = set()
+        for position, column in enumerate(header, start=1):
+            if not column:
+                raise _error(path, header_line, position, "missing header name")
+            if column in columns:
+                raise _error(path, header_line, column, f"duplicate header at column {position}")
+            columns.add(column)
+        for column in _COLUMNS:
+            if column not in columns:
+                raise _error(path, header_line, column, "missing required header")
+
+        jobs = []
+        lines_by_id = {}
+        for line, cells in rows:
+            if len(cells) < len(header):
+                raise _error(path, line, header[len(cells)], "missing field")
+            if len(cells) > len(header):
+                raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
+            if not any(cells):
+                continue
+            row = dict(zip(header, cells))
+            job_id = row["id"]
+            if not _JOB_ID.fullmatch(job_id):
+                raise _error(path, line, "id", f"invalid job ID {job_id!r}")
+            if job_id in lines_by_id:
+                raise _error(path, line, "id", f"duplicate job ID {job_id!r} (first on line {lines_by_id[job_id]})")
+            try:
+                duration_ms = _milliseconds(row["duration_s"])
+            except ValueError as exc:
+                raise _error(path, line, "duration_s", str(exc)) from exc
+            needs = tuple(need.strip() for need in row["needs"].split(";")) if row["needs"] else ()
+            if "" in needs:
+                raise _error(path, line, "needs", "empty job ID between semicolons")
+            if len(set(needs)) != len(needs):
+                raise _error(path, line, "needs", "duplicate dependency")
+            target = row["target"].casefold()
+            if target not in _TARGET:
+                raise _error(path, line, "target", "expected true, false, 1 or 0")
+            jobs.append(Job(job_id, duration_ms, needs, _TARGET[target]))
+            lines_by_id[job_id] = line
+
+    if not jobs:
+        raise _error(path, header_line, "id", "expected at least one job after the header")
+    for job in jobs:
+        for need in job.needs:
+            if need not in lines_by_id:
+                raise _error(path, lines_by_id[job.id], "needs", f"unknown job ID {need!r}")
+    try:
+        return Workflow(tuple(jobs))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
