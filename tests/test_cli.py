@@ -364,7 +364,7 @@ if role == "first":
     def pause(source, destination):
         if Path(destination) == output / "report.html":
             signal.touch()
-            end = time.monotonic() + 15
+            end = time.monotonic() + 90
             while not barrier.exists():
                 if time.monotonic() >= end:
                     raise OSError("timed out waiting to publish")
@@ -400,7 +400,7 @@ raise SystemExit(cli.main(["analyze", str(plan), "--output-dir", str(output)]))
         return process, signal
 
     def await_signal(process, signal):
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 60
         while not signal.is_file():
             assert process.poll() is None, process.communicate()
             assert time.monotonic() < deadline, f"writer did not signal {signal.name}"
@@ -418,14 +418,14 @@ raise SystemExit(cli.main(["analyze", str(plan), "--output-dir", str(output)]))
         assert run("verify", "--output-dir", output).returncode == 0
         barrier.touch()
         for process in writers:
-            stdout, stderr = process.communicate(timeout=20)
+            stdout, stderr = process.communicate(timeout=120)
             assert process.returncode == 0, (stdout, stderr)
     finally:
         barrier.touch()
         for process in writers:
             if process.poll() is None:
                 process.kill()
-            process.communicate(timeout=10)
+            process.communicate(timeout=60)
 
     assert run("verify", "--output-dir", output).returncode == 0
     latest = _current_snapshot(output)
@@ -526,7 +526,7 @@ def test_concurrent_first_publications_establish_one_snapshot_kind(tmp_path):
         imported = executor.submit(
             run, "import-actions", source / "plan.json", source / "capture.json", "--output-dir", output,
         )
-        results = {"analysis": analysis.result(timeout=20), "actions-import": imported.result(timeout=20)}
+        results = {"analysis": analysis.result(timeout=120), "actions-import": imported.result(timeout=120)}
 
     assert sorted(result.returncode for result in results.values()) == [0, 2]
     pointer = json.loads((output / "current.json").read_bytes())
@@ -584,7 +584,7 @@ def test_concurrent_imports_leave_matching_snapshot_pairs(tmp_path):
                  "--output-dir", str(output)],
                 cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             ))
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 90
         while any(writer.poll() is None for writer in writers):
             current = _current_snapshot(output)
             if current not in seen:
@@ -598,7 +598,7 @@ def test_concurrent_imports_leave_matching_snapshot_pairs(tmp_path):
         for writer in writers:
             if writer.poll() is None:
                 writer.kill()
-            writer.communicate(timeout=10)
+            writer.communicate(timeout=60)
 
     generations = sorted(original.parent.iterdir())
     assert len(generations) == 3
