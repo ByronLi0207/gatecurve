@@ -1,5 +1,6 @@
 import io
 import json
+import sys
 
 import pytest
 
@@ -162,5 +163,17 @@ def test_public_capture_does_not_cache_an_in_progress_attempt(tmp_path, monkeypa
 
 def test_workflow_yaml_rejects_duplicate_job_keys():
     data = b"jobs:\n  tests: {}\n  tests: {}\n"
-    with pytest.raises(ValueError, match="duplicate"):
+    with pytest.raises(ValueError, match=r"duplicate mapping key at line 3, column 3.*Remove or combine"):
         actions_capture.read_workflow_yaml(data)
+
+
+def test_invalid_workflow_yaml_reports_where_to_fix_indentation():
+    data = b"name: package\njobs:\n  lint:\n    runs-on: ubuntu-latest\n   needs: build\n"
+    with pytest.raises(ValueError, match=r"invalid workflow YAML at line 5, column 4.*Check the indentation"):
+        actions_capture.read_workflow_yaml(data)
+
+
+def test_missing_actions_extra_points_to_an_install_command_outside_the_checkout(monkeypatch):
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    with pytest.raises(ValueError, match=r"actions extra.*pip install .*gatecurve\[actions\] @ git\+https://github\.com/"):
+        actions_capture.read_workflow_yaml(_WORKFLOW_BYTES)

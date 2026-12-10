@@ -16,6 +16,15 @@ _ZERO = Fraction(0)
 _ONE = Fraction(1)
 
 
+class _DependencyCycle(ValueError):
+    def __init__(self, job_id: str, need: str) -> None:
+        self.job_id = job_id
+        super().__init__(
+            f"workflow contains a dependency cycle: {job_id!r} depends on {need!r}. "
+            "Remove or correct a dependency in the cycle."
+        )
+
+
 @dataclass(frozen=True)
 class Job:
     """One job with an integer baseline duration and named prerequisites."""
@@ -37,8 +46,11 @@ class Workflow:
     _index: Mapping[str, int] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.jobs, tuple) or not 1 <= len(self.jobs) <= _MAX_JOBS:
-            raise ValueError(f"jobs must be a tuple of 1 to {_MAX_JOBS} jobs")
+        if not isinstance(self.jobs, tuple):
+            raise ValueError("jobs must be a tuple")
+        job_count = len(self.jobs)
+        if not 1 <= job_count <= _MAX_JOBS:
+            raise ValueError(f"workflow has {job_count:,} jobs. Supply 1 to {_MAX_JOBS:,} jobs.")
 
         by_id: dict[str, Job] = {}
         edge_count = 0
@@ -82,7 +94,15 @@ class Workflow:
                 if remaining[child] == 0:
                     heappush(ready, child)
         if len(ordered) != len(self.jobs):
-            raise ValueError("workflow contains a dependency cycle")
+            # Each blocked job still needs another blocked job. Following those
+            # dependencies until a job repeats finds an edge in the cycle.
+            job_id = next(job_id for job_id, degree in remaining.items() if degree)
+            blocked_needs = {}
+            while job_id not in blocked_needs:
+                need = next(need for need in by_id[job_id].needs if remaining[need])
+                blocked_needs[job_id] = need
+                job_id = need
+            raise _DependencyCycle(job_id, blocked_needs[job_id])
 
         index = {job.id: i for i, job in enumerate(ordered)}
         object.__setattr__(self, "_index", MappingProxyType(index))

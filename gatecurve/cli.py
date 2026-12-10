@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -65,9 +66,10 @@ def _summary_lines(workflow, segments, *, markdown=False):
     def chain(segment):
         return " > ".join(job_label(job_id) for job_id in segment.path)
 
-    def speedup(fraction):
-        factor = 1 / fraction
-        return f"{factor}x" if markdown or factor.denominator == 1 else f"{float(factor):.2f}x"
+    def speedup(factor, hundredths, count):
+        if markdown or factor.denominator == 1 or hundredths == 100 or count > 1:
+            return f"{factor}x"
+        return f"{hundredths // 100}.{hundredths % 100:02d}x"
 
     def duration(segment, fraction):
         milliseconds = segment.fixed_ms + fraction * segment.targeted_ms
@@ -85,7 +87,14 @@ def _summary_lines(workflow, segments, *, markdown=False):
     lines.append(f"Target jobs: {', '.join(targets) if targets else 'none'}")
     switches = [(upper.lo, upper, lower) for lower, upper in zip(segments, segments[1:]) if upper.lo > 0]
     if switches:
-        rows = [(speedup(x), duration(upper, x), chain(lower)) for x, upper, lower in reversed(switches)]
+        switches.reverse()
+        factors = [1 / x for x, _, _ in switches]
+        rounded = [round(factor * 100) for factor in factors]
+        counts = Counter(rounded)
+        rows = [
+            (speedup(factor, value, counts[value]), duration(upper, x), chain(lower))
+            for (x, upper, lower), factor, value in zip(switches, factors, rounded)
+        ]
         header = ("Speedup of target jobs", "Pipeline time", "Then limited by")
         lines.append("")
         if markdown:
@@ -100,7 +109,7 @@ def _summary_lines(workflow, segments, *, markdown=False):
     if segments[0].targeted_ms == 0 and len(segments) > 1:
         lines.append(f"Beyond that the target jobs no longer matter: the pipeline stays at {floor}.")
     elif segments[0].targeted_ms == 0:
-        lines.append(f"The target jobs are not on the limiting path: the pipeline stays at {floor}.")
+        lines.append(f"The pipeline stays at {floor} at every speedup.")
     else:
         lines.append(f"With unlimited speedup the pipeline approaches {floor}.")
     return lines
@@ -283,7 +292,10 @@ def main(argv=None) -> int:
             if workflow_path.suffix.casefold() == ".csv":
                 workflow = read_workflow_csv(workflow_path)
             else:
-                workflow = parse_workflow(read_json(workflow_path))
+                try:
+                    workflow = parse_workflow(read_json(workflow_path))
+                except ValueError as exc:
+                    raise ValueError(f"{workflow_path}: {exc}") from exc
             inputs = [workflow_path]
             metadata = None
             if arguments.provenance is not None:

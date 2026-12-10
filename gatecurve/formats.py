@@ -31,6 +31,8 @@ def json_text(value: object) -> str:
 def parse_workflow(raw: object) -> Workflow:
     if not isinstance(raw, dict) or set(raw) != {"jobs"} or not isinstance(raw["jobs"], list):
         raise ValueError("workflow must be an object with a jobs array")
+    if not raw["jobs"]:
+        raise ValueError("jobs array is empty. Add at least one job with id and duration_ms.")
 
     jobs = []
     fields = {"id", "duration_ms", "needs", "target"}

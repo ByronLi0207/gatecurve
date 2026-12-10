@@ -171,6 +171,12 @@ def test_invalid_or_cyclic_workflows_are_rejected(jobs):
         Workflow(jobs)
 
 
+def test_job_limit_reports_the_actual_count_and_allowed_range():
+    jobs = tuple(Job(f"shard-{index}", 1) for index in range(10_001))
+    with pytest.raises(ValueError, match=r"workflow has 10,001 jobs.*1 to 10,000 jobs"):
+        Workflow(jobs)
+
+
 def test_deep_workflow_with_exponentially_many_paths():
     jobs = []
     parent_ids = ()

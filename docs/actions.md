@@ -1,14 +1,14 @@
 # Capture a GitHub Actions attempt
 
-Gatecurve imports archived timings with an expanded dependency plan. The [Black example](../examples/real-actions/README.md) includes both inputs and replays offline with the base install. The optional `actions` extra installs PyYAML for public capture and drafting with `--workflow`. To capture another successful public attempt, use the attempt number from the run URL. The workflow commit must be in the requested repository.
+Gatecurve imports archived timings with an expanded dependency plan. The [Black example](../examples/real-actions/README.md) includes both inputs and replays offline with the base install. The optional `actions` extra installs PyYAML for public capture and drafting with `--workflow`. For another public run, use the attempt number from the run URL and choose an attempt in which every job completed successfully. The workflow commit must be in the requested repository.
 
 ```sh
-python -m pip install '.[actions]'
+python -m pip install 'gatecurve[actions] @ git+https://github.com/ByronLi0207/gatecurve'
 cache=build/actions-capture/psf-black-46072515738-1
-python -m gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir "$cache"
+gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir "$cache"
 ```
 
-The command reads the public attempt record, every page of its jobs, and the workflow file at the recorded commit. It writes the projected job rows to `capture.json`, the pinned workflow to `workflow.yml`, and the source URL, commit, and SHA-256 digests to `source.json`. Retry with the same arguments to reuse valid cached pages and fetch invalid or missing pages again. Keep `.capture-cache/` local because raw responses can include runner details and other metadata. Check the projected job labels and workflow for sensitive values before sharing. [GitHub attempt jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+The command reads the public attempt record, every page of its jobs, and the workflow file at the recorded commit. It writes the projected job rows to `capture.json`, the pinned workflow to `workflow.yml`, and the source URL, commit, and SHA-256 digests to `source.json`. After an interrupted capture, retry with the same arguments to reuse valid cached pages and fetch invalid or missing pages again. Once `plan.json` exists, keep using it for review and import. Keep `.capture-cache/` local because raw responses can include runner details and other metadata. Check the projected job labels and workflow for sensitive values before sharing. [GitHub attempt jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
 
 ## Review the expanded plan
 

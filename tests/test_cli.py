@@ -45,6 +45,55 @@ def test_demo_is_reproducible_and_verifiable(tmp_path):
     assert "<script src=" not in report and '<link rel="stylesheet"' not in report
 
 
+def test_zero_duration_target_on_the_limiting_path(tmp_path):
+    source = tmp_path / "workflow.json"
+    source.write_text('{"jobs":[{"id":"cache-hit","duration_ms":0,"target":true}]}')
+    output = tmp_path / "out"
+    result = run("analyze", source, "--output-dir", output)
+    assert result.returncode == 0, result.stderr
+    assert "Limited by: cache-hit" in result.stdout
+    assert "The pipeline stays at 0 s at every speedup." in result.stdout
+    assert run("verify", "--output-dir", output, "--check-report").returncode == 0
+
+
+def test_text_speedup_keeps_distinct_switches_near_baseline(tmp_path):
+    source = tmp_path / "workflow.json"
+    source.write_text(json.dumps({"jobs": [
+        {"id": "fixed", "duration_ms": 999999999997},
+        {"id": "middle-base", "duration_ms": 499999999999},
+        {"id": "middle-fast", "duration_ms": 500000000000, "needs": ["middle-base"], "target": True},
+        {"id": "fast", "duration_ms": 1000000000000, "target": True},
+    ]}))
+    result = run("analyze", source, "--output-dir", tmp_path / "out")
+    assert result.returncode == 0, result.stderr
+    assert "500000000000/499999999999x" in result.stdout
+    assert "250000000000/249999999999x" in result.stdout
+    assert result.stdout.count("1.00x") == 0
+
+
+def test_text_speedup_distinguishes_switches_that_round_to_the_same_value(tmp_path):
+    source = tmp_path / "workflow.json"
+    source.write_text(json.dumps({"jobs": [
+        {"id": "fixed", "duration_ms": 200000000001},
+        {"id": "middle-base", "duration_ms": 100000000001},
+        {"id": "middle-fast", "duration_ms": 200000000001, "needs": ["middle-base"], "target": True},
+        {"id": "fast", "duration_ms": 400000000004, "target": True},
+    ]}))
+    result = run("analyze", source, "--output-dir", tmp_path / "out")
+    assert result.returncode == 0, result.stderr
+    assert "200000000003/100000000001x" in result.stdout
+    assert "200000000001/100000000000x" in result.stdout
+    assert result.stdout.count("2.00x") == 0
+
+
+def test_empty_json_jobs_array_explains_what_to_add(tmp_path):
+    source = tmp_path / "workflow.json"
+    source.write_text('{"jobs":[]}')
+    result = run("analyze", source, "--output-dir", tmp_path / "out")
+    assert result.returncode == 2
+    assert f"{source}: jobs array is empty. Add at least one job with id and duration_ms." in result.stderr
+
+
 def test_verify_rejects_forged_certificate(tmp_path):
     assert run("demo", "--output-dir", tmp_path).returncode == 0
     path = tmp_path / "certificate.json"

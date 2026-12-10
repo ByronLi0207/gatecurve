@@ -60,12 +60,62 @@ def test_analyze_reports_the_csv_line_and_column(source, line, column, tmp_path,
     assert not output.exists()
 
 
-def test_analyze_rejects_a_broken_csv_record(tmp_path, capsys):
+@pytest.mark.parametrize("record", ['"build,1,,true\n', 'build,"1,204.50" ,,true\n'])
+def test_analyze_rejects_a_broken_csv_record(record, tmp_path, capsys):
     path = tmp_path / "timings.csv"
-    path.write_text(HEADER + '\n"build,1,,true\n', encoding="utf-8")
+    path.write_text(HEADER + "\n" + record, encoding="utf-8")
 
     assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
 
     error = capsys.readouterr().err
     assert "line 3" in error
-    assert "column" in error
+    assert "put commas immediately after closing quotes" in error
+
+
+def test_analyze_reports_missing_duration_in_a_dirty_export(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_bytes((
+        " Notes , TARGET, Duration_S , ID , NeEdS \r\n"
+        'joined,TRUE,"1,204.500",build,\r\n'
+        "\r\n"
+        '"smoke test\r\nretry",false,,smoke, build \r\n'
+    ).encode("utf-8-sig"))
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 4, column 'duration_s'" in error
+    assert "missing duration. Enter nonnegative seconds" in error
+
+
+def test_analyze_locates_non_utf8_in_the_csv_export(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_bytes(
+        b"id,duration_s,needs,target,notes\r\n"
+        b"build,1,,true,clean\r\n"
+        b"test,2,build,false,Windows \x96 retry\r\n"
+    )
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 3, column 'notes'" in error
+    assert "Save the file as UTF-8 CSV" in error
+
+
+@pytest.mark.parametrize("dependency", ["build", "test"])
+def test_analyze_locates_a_csv_dependency_cycle(dependency, tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(
+        HEADER + "deploy,1,build,false\n"
+        f"build,1,{dependency},true\n"
+        "test,1,build,false\n",
+        encoding="utf-8",
+    )
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 3, column 'needs'" in error
+    assert f"'build' depends on {dependency!r}" in error
+    assert "Remove or correct a dependency in the cycle" in error

@@ -26,19 +26,33 @@ def read_workflow_yaml(data: bytes) -> object:
     try:
         import yaml
     except ImportError as exc:
-        raise ValueError("YAML input requires the actions extra. Install with python -m pip install '.[actions]'") from exc
+        raise ValueError(
+            "YAML input requires the actions extra. Install with "
+            "python -m pip install 'gatecurve[actions] @ git+https://github.com/ByronLi0207/gatecurve'"
+        ) from exc
 
     class UniqueKeysLoader(yaml.SafeLoader):
         def construct_mapping(self, node, deep=False):
             mapping = super().construct_mapping(node, deep=deep)
             if len(mapping) != len(node.value):
-                raise ValueError("workflow YAML contains duplicate mapping keys")
+                seen = set()
+                for key_node, _ in node.value:
+                    key = self.construct_object(key_node, deep=deep)
+                    if key in seen:
+                        mark = key_node.start_mark
+                        raise ValueError(
+                            f"workflow YAML contains a duplicate mapping key at line {mark.line + 1}, "
+                            f"column {mark.column + 1}. Remove or combine the repeated key."
+                        )
+                    seen.add(key)
             return mapping
 
     try:
         return yaml.load(data, Loader=UniqueKeysLoader)
     except yaml.YAMLError as exc:
-        raise ValueError("invalid workflow YAML") from exc
+        mark = getattr(exc, "problem_mark", None)
+        location = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
+        raise ValueError(f"invalid workflow YAML{location}. Check the indentation and YAML syntax.") from exc
 
 
 def _pinned_workflow(data: bytes, repository: str, run_id: int, attempt: int) -> tuple[str, str]:

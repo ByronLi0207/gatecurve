@@ -4,10 +4,11 @@ import csv
 import re
 from pathlib import Path
 
-from .core import Job, Workflow, _JOB_ID, _MAX_DURATION_MS
+from .core import Job, Workflow, _DependencyCycle, _JOB_ID, _MAX_DURATION_MS
 
 
 _COLUMNS = ("id", "duration_s", "needs", "target")
+_NON_UTF8 = re.compile(r"[\udc80-\udcff]")
 _SECONDS = re.compile(r"([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.([0-9]+))?")
 _TARGET = {"true": True, "false": False, "1": True, "0": False}
 
@@ -26,13 +27,25 @@ def _rows(stream, path):
         except StopIteration:
             return
         except csv.Error as exc:
-            raise _error(path, line, None, f"malformed CSV record ({exc})") from exc
+            raise _error(
+                path, line, None,
+                f"malformed CSV record ({exc}). Close quoted fields and put commas immediately after closing quotes.",
+            ) from exc
         cells = [cell.strip() for cell in cells]
         if cells and cells != [""]:
             yield line, cells
 
 
+def _check_encoding(path, line, cells, header=()):
+    for index, cell in enumerate(cells):
+        if not cell.isascii() and _NON_UTF8.search(cell):
+            column = header[index] if index < len(header) else index + 1
+            raise _error(path, line, column, "invalid UTF-8. Save the file as UTF-8 CSV.")
+
+
 def _milliseconds(seconds):
+    if not seconds:
+        raise ValueError("missing duration. Enter nonnegative seconds, for example 1.250.")
     match = _SECONDS.fullmatch(seconds)
     if match is None:
         raise ValueError("expected nonnegative decimal seconds with optional comma grouping")
@@ -52,9 +65,11 @@ def _milliseconds(seconds):
 
 
 def read_workflow_csv(path: Path) -> Workflow:
-    with path.open(encoding="utf-8-sig", newline="") as stream:
+    # Preserve invalid bytes until the CSV parser has located their fields.
+    with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
         rows = _rows(stream, path)
         header_line, header = next(rows, (1, []))
+        _check_encoding(path, header_line, header)
         header = [cell.casefold() for cell in header]
         columns = set()
         for position, column in enumerate(header, start=1):
@@ -70,6 +85,7 @@ def read_workflow_csv(path: Path) -> Workflow:
         jobs = []
         lines_by_id = {}
         for line, cells in rows:
+            _check_encoding(path, line, cells, header)
             if len(cells) < len(header):
                 raise _error(path, line, header[len(cells)], "missing field")
             if len(cells) > len(header):
@@ -105,5 +121,7 @@ def read_workflow_csv(path: Path) -> Workflow:
                 raise _error(path, lines_by_id[job.id], "needs", f"unknown job ID {need!r}")
     try:
         return Workflow(tuple(jobs))
+    except _DependencyCycle as exc:
+        raise _error(path, lines_by_id[exc.job_id], "needs", str(exc)) from exc
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
