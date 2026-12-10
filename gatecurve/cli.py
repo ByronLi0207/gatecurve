@@ -28,6 +28,7 @@ from .formats import (
     verify_certificate,
     workflow_data,
 )
+from .prepare_runs import prepare_runs
 from .publication import (
     ACTIONS_IMPORT,
     ANALYSIS,
@@ -114,6 +115,22 @@ def _compare_runs(arguments):
         print(conclusion)
         print(saved)
         print(scope)
+
+
+def _prepare_runs(arguments):
+    jobs = arguments.output_dir / "jobs.csv"
+    dependencies = arguments.output_dir / "release-needs.json"
+    inputs = [arguments.runs, arguments.workflow]
+    if arguments.cache is not None:
+        inputs.append(arguments.cache)
+    check_destinations([jobs, dependencies], inputs)
+    jobs_csv, needs, attempts, row_count = prepare_runs(arguments.runs, arguments.workflow, arguments.cache)
+    replace_outputs({jobs: jobs_csv, dependencies: json_text(needs)}, inputs)
+    print(f"Prepared {row_count} job rows from {attempts} run attempts. Review the draft dependencies before comparing runs.")
+    print(f"Saved jobs: {jobs}")
+    print(f"Saved draft dependencies: {dependencies}")
+    names = ", ".join(path.name for path in inputs)
+    print(f"Inputs: {names}. Gatecurve {__version__}. Timestamps are UTC. Durations are in seconds.")
 
 
 def _finish_at_workflow(workflow: Workflow, job_id: str, source: Path) -> Workflow:
@@ -309,6 +326,12 @@ def _parser():
     compare.add_argument("--output", type=Path, required=True, help="write the per-attempt CSV here")
     compare.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
 
+    prepare = commands.add_parser("prepare-runs", help="prepare a job CSV and draft dependencies from local Actions exports")
+    prepare.add_argument("runs", type=Path, help="JSONL with one gh run view result per attempt")
+    prepare.add_argument("--workflow", type=Path, required=True, help="Actions workflow YAML for these attempts")
+    prepare.add_argument("--cache", type=Path, help="optional CSV of recorded cache hits by run ID, attempt, and job name")
+    prepare.add_argument("--output-dir", type=Path, required=True, help="write jobs.csv and release-needs.json here")
+
     draft = commands.add_parser("draft-actions-plan", help="draft job names and IDs from an archived attempt")
     draft.add_argument("jobs", type=Path)
     draft.add_argument("--output", type=Path, required=True)
@@ -343,6 +366,8 @@ def main(argv=None) -> int:
             _generate(demo_workflow(), arguments.output_dir, "Release pipeline", details=arguments.details)
         elif arguments.command == "compare-runs":
             _compare_runs(arguments)
+        elif arguments.command == "prepare-runs":
+            _prepare_runs(arguments)
         elif arguments.command == "capture-actions-plan":
             output = arguments.output_dir
             draft_path = output / "plan.json"

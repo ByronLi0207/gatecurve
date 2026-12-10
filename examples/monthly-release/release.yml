@@ -1,0 +1,69 @@
+# Synthetic example. The job graph models a release pipeline.
+name: Monthly release
+on: workflow_dispatch
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Prepare release inputs"
+
+  lint:
+    name: Lint
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Check release inputs"
+
+  image-amd64:
+    name: Build image (amd64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build amd64 image"
+
+  image-arm64:
+    name: Build image (arm64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build arm64 image"
+
+  scan-image:
+    name: Scan amd64 image (Trivy)
+    needs: image-amd64
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Scan amd64 image"
+
+  sign-image:
+    name: Sign arm64 image
+    needs: image-arm64
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Sign arm64 image"
+
+  integration:
+    name: Integration (${{ matrix.shard }}/4)
+    needs: prepare
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Run integration shard"
+
+  package-smoke:
+    name: Package smoke
+    needs: integration
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Test package"
+
+  promote:
+    name: Promote gate
+    needs: [lint, scan-image, sign-image, package-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Check promotion requirements"

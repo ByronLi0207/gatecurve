@@ -1,0 +1,6 @@
+﻿run_id,run_attempt,job_name,cache_hit
+73084010001,1,Build image (amd64),true
+73084010002,1,Build image (amd64),true
+73084010003,1,Build image (amd64),false
+73084010003,2,Build image (amd64),true
+73084010005,1,Build image (amd64),false

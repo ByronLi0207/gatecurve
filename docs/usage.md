@@ -128,6 +128,45 @@ Header case and spaces can vary. Blank lines and extra columns such as `runner_l
 
 The observed span excludes the wait before the first job starts. The model uses `wall_seconds` for the gate and its prerequisites. The median saving uses the differences within attempts. The P90 drop subtracts the scenario P90 from the baseline P90.
 
+## Prepare a monthly release export
+
+From the checkout root, install YAML support with `python -m pip install '.[actions]'`. The [run export](../examples/monthly-release/runs.jsonl), [workflow](../examples/monthly-release/release.yml), and [cache records](../examples/monthly-release/cache.csv) are synthetic. They cover 72 jobs in six successful attempts, including two attempts with the same run ID.
+
+```sh
+gatecurve prepare-runs examples/monthly-release/runs.jsonl --workflow examples/monthly-release/release.yml --cache examples/monthly-release/cache.csv --output-dir build/monthly-release
+```
+
+```text
+Prepared 72 job rows from 6 run attempts. Review the draft dependencies before comparing runs.
+Saved jobs: build/monthly-release/jobs.csv
+Saved draft dependencies: build/monthly-release/release-needs.json
+Inputs: runs.jsonl, release.yml, cache.csv. Gatecurve 0.1.0. Timestamps are UTC. Durations are in seconds.
+```
+
+The CSV keeps the original run ID, attempt, job ID, and job name. A run link is kept for the exact attempt. Durations come from the start and finish timestamps. Open the UTF-8 CSV in Excel or pass it to `compare-runs`.
+
+Check the draft JSON against the workflow from the commits that ran. It uses exact display names and expands literal matrices and `needs` lists. All attempts must have the full set of successful jobs from the same graph. For reusable workflows or expression-based names that cannot be matched, prepare the job CSV and dependency map as shown in the previous section. Rerunning the preparation command replaces both generated files.
+
+```sh
+gatecurve compare-runs build/monthly-release/jobs.csv \
+  --needs build/monthly-release/release-needs.json --finish-at "Promote gate" \
+  --scenario Cache 1.5 "Build image (amd64)" \
+  --scenario Shards 1.25 "Integration (1/4)" "Integration (2/4)" "Integration (3/4)" "Integration (4/4)" \
+  --cache-job "Build image (amd64)" --output build/monthly-release/month.csv --format markdown
+```
+
+```text
+Lower modeled P90 for Promote gate: Cache at 529 s (down 134 s from 663 s).
+
+Compared 6 attempts from 2026-11-09T08:04:12Z to 2026-12-08T17:41:56Z.
+```
+
+The Markdown summary includes both speedups and the cache groups. The CSV at `build/monthly-release/month.csv` includes the link for each attempt.
+
+For your own export, save one JSON object per line with `databaseId`, `attempt`, and `jobs`. The optional `url` field carries the run link. Each job needs its ID, name, conclusion, and timestamps as exported by the GitHub CLI. Blank lines are allowed. To save one attempt from the relevant GitHub checkout, replace the sample ID and attempt in `gh run view 123456789 --attempt 1 --json databaseId,attempt,jobs,url,conclusion --jq . >> runs.jsonl`. [GitHub CLI manual](https://cli.github.com/manual/gh_run_view)
+
+The optional UTF-8 cache CSV uses `run_id,run_attempt,job_name,cache_hit`. Header case and spaces can vary. Use one row per job with `true`, `false`, `1`, `0`, or a blank for unknown. Omit `--cache` if you have no cache file. Use `--cache-job` in the comparison when the prepared CSV includes cache records.
+
 ## Set up and run the tests
 
 ```sh
