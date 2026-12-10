@@ -2,11 +2,14 @@
 
 Gatecurve imports archived timings with an expanded dependency plan. The [Black example](../examples/real-actions/README.md) includes both inputs and replays offline with the base install. The optional `actions` extra installs PyYAML for public capture and drafting with `--workflow`. For another public run, use the attempt number from the run URL and choose an attempt in which every job completed successfully. The workflow commit must be in the requested repository.
 
+## Capture a public run
+
 ```sh
-python -m pip install 'gatecurve[actions] @ git+https://github.com/ByronLi0207/gatecurve'
-cache=build/actions-capture/psf-black-46072515738-1
-gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir "$cache"
+pip install 'gatecurve[actions] @ git+https://github.com/ByronLi0207/gatecurve'
+gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir build/actions-capture
 ```
+
+Replace the repository, run ID, and attempt number with the values from your run URL. Use a new output directory per run. Capture uses public runs, and import requires every archived job to have completed successfully. Review the draft, mark the target jobs, and follow [the import steps](#import-and-verify).
 
 The command reads the public attempt record, every page of its jobs, and the workflow file at the recorded commit. It writes the projected job rows to `capture.json`, the pinned workflow to `workflow.yml`, and the source URL, commit, and SHA-256 digests to `source.json`. After an interrupted capture, retry with the same arguments to reuse valid cached pages and fetch invalid or missing pages again. Once `plan.json` exists, keep using it for review and import. Keep `.capture-cache/` local because raw responses can include runner details and other metadata. Check the projected job labels and workflow for sensitive values before sharing. [GitHub attempt jobs API](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
 
@@ -21,8 +24,8 @@ The generated `plan.json` uses each exact display name and a stable `job-<id>` f
 To draft from a local archive, run the following. Omit `--workflow` to get just the archived job names and empty dependency lists. Drafting preserves existing plans by default. Use a new output path to compare drafts, or pass `--force` to replace the existing plan intentionally.
 
 ```sh
-python -m gatecurve draft-actions-plan "$cache/capture.json" \
-  --workflow "$cache/workflow.yml" --output "$cache/plan-new.json"
+python -m gatecurve draft-actions-plan build/actions-capture/capture.json \
+  --workflow build/actions-capture/workflow.yml --output build/actions-capture/plan-new.json
 ```
 
 ## Import and verify
@@ -30,13 +33,12 @@ python -m gatecurve draft-actions-plan "$cache/capture.json" \
 Each plan row must match one successful archived job by exact, unique display name. The importer checks that every archived job is present and that each declared prerequisite finishes before or when its dependent starts. Use an envelope if only some rows include `run_attempt`. For rows without that field, the envelope's attempt number is the caller's declaration.
 
 ```sh
-report_dir="$cache/analysis"
-gatecurve import-actions "$cache/plan.json" "$cache/capture.json" \
-  --output "$cache/workflow.json" --provenance-output "$cache/provenance.json"
-gatecurve analyze "$cache/workflow.json" \
-  --provenance "$cache/provenance.json" --output-dir "$report_dir"
+gatecurve import-actions build/actions-capture/plan.json build/actions-capture/capture.json \
+  --output build/actions-capture/workflow.json --provenance-output build/actions-capture/provenance.json
+gatecurve analyze build/actions-capture/workflow.json \
+  --provenance build/actions-capture/provenance.json --output-dir build/actions-capture/analysis
 ```
 
 Open `report.html` in the analysis directory. `provenance.json` supplies the archived job names and the observed span from the first job start to the last job finish. The modeled baseline uses durations and declared dependencies. Compare the two to see how closely the model matches the archived attempt.
 
-For verification, add `--details` to the `analyze` command, then run `gatecurve verify --output-dir "$report_dir" --check-report`. Verification covers only the jobs and dependencies declared in your plan. A plan with missing dependencies can pass, so compare `needs` with the workflow at the recorded commit. `--check-report` also checks the saved `report.html` for changes. [Verification details](method.md)
+For verification, add `--details` to the `analyze` command, then run `gatecurve verify --output-dir build/actions-capture/analysis --check-report`. Verification covers only the jobs and dependencies declared in your plan. A plan with missing dependencies can pass, so compare `needs` with the workflow at the recorded commit. `--check-report` also checks the saved `report.html` for changes. [Verification details](method.md)

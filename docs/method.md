@@ -37,6 +37,40 @@ Job IDs are case-sensitive and match `[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}`. Duratio
 
 The Actions importer expects each archived job to include positive integer `id` and `run_id`, exact display `name`, `status`, `conclusion`, and `started_at` and `completed_at` with timezones. Archive timestamp differences must be whole milliseconds. The imported graph uses the dependency plan you supply. Expand matrix jobs to their distinct display names and declare the actual job-to-job dependencies.
 
+## Verify a report
+
+Add `--details` to `analyze` or `demo` for exact switch ratios and a saved certificate.
+
+Use the [JSON example](../README.md#analyze-a-workflow) as input.
+
+```sh
+gatecurve analyze workflow.json --output-dir out --details
+```
+
+```text
+Modeled pipeline time: 450 s. Limited by: build > test > deploy
+Open report: out/report.html
+
+Target jobs: build
+
+With unlimited speedup the pipeline approaches 150 s.
+
+Saved workflow: out/.gatecurve-generations/6c7827f20bba58ac17020fb0261df2e31bfe90d43cde9c4c99a2622f749e52b8/workflow.json
+Saved certificate: out/.gatecurve-generations/6c7827f20bba58ac17020fb0261df2e31bfe90d43cde9c4c99a2622f749e52b8/certificate.json
+```
+
+Then check the saved calculation and report.
+
+```sh
+gatecurve verify --output-dir out --check-report
+```
+
+```text
+Verified 1 segment for the declared workflow.
+Verified the report at out/report.html.
+```
+
+Verification checks the declared job graph. With `--check-report` it also checks `out/report.html` against the last result saved with `--details`. Verification exits with status `2` if a saved result is missing or the requested check fails. See [the calculation and saved files](#read-a-published-snapshot).
 
 ## Read a published snapshot
 
@@ -79,12 +113,13 @@ and exact intervals. The third combines a near-capacity graph with many long wit
 
 | Workload | Jobs | Dependencies | Regimes | Longest witness | Construct | Sweep | Verify | Render | Python peak | HTML bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.237 s | 0.183 s | 0.044 s | 0.044 s | 23.72 MiB | 503,793 |
-| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.142 s | 0.067 s | 0.005 s | 0.99 MiB | 105,231 |
-| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.069 s | 0.641 s | 0.343 s | 0.039 s | 12.00 MiB | 564,179 |
+| Near edge cap | 10,000 | 199,790 | 1 | 10,000 | 0.244 s | 0.187 s | 0.044 s | 0.046 s | 23.72 MiB | 502,651 |
+| Long witnesses, many regimes | 448 | 447 | 96 | 258 | 0.003 s | 0.140 s | 0.068 s | 0.005 s | 0.98 MiB | 104,082 |
+| Large graph, many regimes | 9,048 | 9,047 | 24 | 9,002 | 0.067 s | 0.638 s | 0.345 s | 0.039 s | 12.00 MiB | 563,030 |
 
-An earlier local run on Apple arm64 with CPython 3.9.6 supplied these measurements. All timings include
-allocation tracing. The peak covers traced Python allocations from construction through rendering.
+A local run on Apple arm64 with CPython 3.9.6 supplied these measurements. Timings and peak
+allocations vary by run. All timings include allocation tracing. The peak covers traced Python
+allocations from construction through rendering.
 A common path prefix and the distinct suffixes are stored together once in the HTML. Short
 paths can be read as text. Longer paths start as summaries and expand on demand in the witness
 panel. At an exact switch the report shows both adjacent witnesses, with separate controls to expand

@@ -2,6 +2,8 @@
 
 Gatecurve helps people who maintain CI pipelines estimate how much sooner a run would finish if selected jobs got faster, and which jobs would hold it up next.
 
+![The report for the built-in example: pipeline duration against the remaining share of the target jobs' time, with the critical path at the selected speedup.](docs/gatecurve-report.png)
+
 ## Install
 
 Use Python 3.9 or newer and Git. The base package has no runtime dependencies. On macOS or Linux, create and activate a virtual environment:
@@ -12,7 +14,7 @@ python3 -m venv .venv
 pip install git+https://github.com/ByronLi0207/gatecurve
 ```
 
-## Use
+## Analyze a workflow
 
 Save the following as `workflow.json`. Set `target` to `true` for jobs you want to speed up.
 
@@ -40,76 +42,38 @@ Target jobs: build
 With unlimited speedup the pipeline approaches 150 s.
 ```
 
-```sh
-gatecurve demo
-```
+The current finish time is 450 seconds, set by the build, test, and deploy jobs.
+The estimate speeds up only the build. Even an instant build leaves 150 seconds of work.
+Open the HTML report to explore times for other speedups.
 
-```text
-Modeled pipeline time: 350 s. Limited by: checkout > compile-native > integration > publish
-Open report: build/demo/report.html
+## More commands
 
-Target jobs: compile-native, unit-tests, docs-build
-
-Speedup of target jobs  Pipeline time  Then limited by
-1.43x                   260 s          checkout > unit-tests > coverage > publish
-2.50x                   212 s          checkout > docs-build > link-check > publish
-5x                      200 s          checkout > security-scan > publish
-
-Beyond that the target jobs no longer matter: the pipeline stays at 200 s.
-```
-
-![The report for the built-in example: pipeline duration against the remaining share of the target jobs' time, with the critical path at the selected speedup.](docs/gatecurve-report.png)
-
-## From a timing spreadsheet
-
-Copy [release-workflow.csv](examples/release-workflow.csv) into your working directory. Use UTF-8, with `id,duration_s,needs,target` headers. Headers are case-insensitive and extra named columns are allowed. Separate dependencies with semicolons. Leave `needs` empty for independent jobs. Use `true` or `false` (or `1` or `0`) in `target`. Durations must be exact to the millisecond. Quote grouped durations such as `"1,204.5"`.
-
-```sh
-gatecurve analyze release-workflow.csv --format markdown --output-dir out
-```
-
-```text
-Modeled pipeline time: 1,415.5 s. Limited by: `checkout` > `build-linux` > `integration` > `publish`
-
-Target jobs: `build-linux`
-
-| Speedup of target jobs | Pipeline time | Then limited by |
+| Task | Command | Guide |
 | --- | --- | --- |
-| 3x | 612.5 s | `checkout` > `security-scan` > `publish` |
+| Try the built-in example | `gatecurve demo` | [Built-in example](docs/usage.md#try-the-built-in-example) |
+| Share results from a timing spreadsheet | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` | [Timing spreadsheet](docs/usage.md#analyze-a-timing-spreadsheet) |
+| Estimate when a release gate will finish | `gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown` | [Release gate](docs/usage.md#estimate-a-speedup-at-a-release-gate) |
+| Save a calculation for later checks | `gatecurve analyze workflow.json --output-dir out --details` | [Saved calculation](docs/method.md#verify-a-report) |
+| Keep the exact switch ratios for the demo | `gatecurve demo --details` | [Published snapshot](docs/method.md#read-a-published-snapshot) |
+| Check a calculation and its HTML report | `gatecurve verify --output-dir out --check-report` | [Report check](docs/method.md#verify-a-report) |
+| Set up public Actions capture | `pip install 'gatecurve[actions] @ git+https://github.com/ByronLi0207/gatecurve'` | [Actions setup](docs/actions.md#capture-a-public-run) |
+| Capture job times from a public run | `gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir build/actions-capture` | [Public run](docs/actions.md#capture-a-public-run) |
+| Draft a dependency plan from an archive | `gatecurve draft-actions-plan capture.json --workflow workflow.yml --output plan-new.json` | [Plan review](docs/actions.md#review-the-expanded-plan) |
+| Replace a draft plan | `gatecurve draft-actions-plan capture.json --workflow workflow.yml --output plan-new.json --force` | [Plan review](docs/actions.md#review-the-expanded-plan) |
+| Turn archived job times into workflow input | `gatecurve import-actions plan.json capture.json --output workflow.json --provenance-output provenance.json` | [Actions import](docs/actions.md#import-and-verify) |
+| Compare an archived run with the model | `gatecurve analyze workflow.json --provenance provenance.json --output-dir analysis` | [Actions report](docs/actions.md#import-and-verify) |
+| Replay the archived Black run offline | `gatecurve analyze build/black-input/workflow.json --output-dir build/black --provenance build/black-input/provenance.json --title "Black CI on Windows ARM"` | [Black replay](examples/real-actions/README.md#reproduce-offline) |
+| Measure the model and report on large inputs | `python -m scripts.benchmark` | [Scale checks](docs/method.md#reproducible-scale-checks) |
+| Measure an entire CLI run | `python -m scripts.benchmark --cli-scale build/scale` | [Scale checks](docs/method.md#reproducible-scale-checks) |
 
-Beyond that the target jobs no longer matter: the pipeline stays at 612.5 s.
-```
+Run the draft, replace, import, and compare commands from `build/actions-capture`.
 
-Paste the Markdown into a pull request or ticket. Switch ratios are rounded by default. Open `out/report.html` to explore the result.
+## Input format
 
-## Estimate a speedup at a release gate
-
-Use `--speedup X` with a decimal factor of at least 1 for all jobs marked as targets. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON. Add `--details` for switch points and a saved calculation.
-
-Run from the cloned repository root with the [synthetic release workflow](examples/release-gate.csv).
-
-```sh
-gatecurve analyze examples/release-gate.csv --speedup 1.25 --finish-at release-gate --format markdown
-```
-
-```text
-At 1.25x speedup: 1,247 s to `release-gate`, saving 155 s. Limited by: `checkout` > `compatibility-test` > `release-gate`
-
-Modeled time to `release-gate`: 1,402 s. Limited by: `checkout` > `build-release` > `package-smoke` > `release-gate`
-
-Target jobs: `build-release`
-```
-
-## From a GitHub Actions run
-
-```sh
-pip install 'gatecurve[actions] @ git+https://github.com/ByronLi0207/gatecurve'
-gatecurve capture-actions-plan psf/black 46072515738 1 --output-dir build/actions-capture
-```
-
-Replace the repository, run ID, and attempt number with the values from your run URL. Use a new output directory per run. Capture uses public runs, and import requires every archived job to have completed successfully. Review the draft, mark the target jobs, and follow [the import steps](docs/actions.md).
-
-[The Black example](examples/real-actions/README.md) shows a 291-second modeled baseline and a 295-second observed span. Making the Windows ARM test about 1.54 times faster cuts the modeled time to 193 seconds. The other Windows test then sets the finish time.
+- Use workflow JSON with a `jobs` array or a UTF-8 timing CSV with `id,duration_s,needs,target` headers.
+- Give each job a unique ID. Dependencies refer to job IDs and must form an acyclic graph.
+- Use integer `duration_ms` in JSON and `duration_s` in CSV. Durations must be exact to the millisecond.
+- Mark the jobs to speed up with `target`. In CSV, separate dependencies with semicolons.
 
 ## What it assumes
 
@@ -118,31 +82,12 @@ Replace the repository, run ID, and attempt number with the values from your run
 - All target jobs speed up by the same factor.
 - Inputs can have 1 to 10,000 jobs, up to 200,000 dependencies, and up to 1,000,000,000,000 ms per job.
 
-## Verify a report
-
-Add `--details` to `analyze` or `demo` for exact switch ratios and a saved certificate.
-
-```sh
-gatecurve analyze workflow.json --output-dir out --details
-gatecurve verify --output-dir out --check-report
-```
-
-```text
-Verified 1 segment for the declared workflow.
-Verified the report at out/report.html.
-```
-
-Verification checks the declared job graph. With `--check-report` it also checks `out/report.html` against the last result saved with `--details`. Verification exits with status `2` if a saved result is missing or the requested check fails. See [the calculation and saved files](docs/method.md).
-
 ## Tests
 
-```sh
-git clone https://github.com/ByronLi0207/gatecurve
-cd gatecurve
-pip install '.[test]'
-python -m pytest -q
-```
+From a checkout with the test dependencies installed, run `python -m pytest -q`. See [test setup](docs/usage.md#set-up-and-run-the-tests).
 
 MIT license.
+
+[The Black example](examples/real-actions/README.md) shows a 291-second modeled baseline and a 295-second observed span. Making the Windows ARM test about 1.54 times faster cuts the modeled time to 193 seconds. The other Windows test then sets the finish time.
 
 Developed with AI coding assistants under the author's direction.
