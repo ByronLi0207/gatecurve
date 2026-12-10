@@ -34,6 +34,8 @@ python -m gatecurve analyze build/black-input/workflow.json --output-dir build/b
 ```
 
 ```text
+Imported 28 jobs to build/black-input/workflow.json
+Provenance   build/black-input/provenance.json
 Modeled pipeline time: 291 s. Limited by: test (3.11, windows-11-arm) > coveralls-finish
 Observed job span: 295 s (first job start to last job finish).
 Open report: build/black/report.html

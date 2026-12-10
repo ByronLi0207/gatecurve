@@ -76,19 +76,23 @@ def test_compare_runs_keeps_attempt_keys_and_reports_independent_gate_times(week
         rows = list(reader)
     assert reader.fieldnames == [
         "Run ID", "Run attempt", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
-        "Cache job", "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
-        "Scenario 1", "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
-        "Scenario 2", "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
+        "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
+        "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
+        "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
     ]
     assert [(row["Run ID"], row["Run attempt"]) for row in rows] == [("000123", "1"), ("000123", "2"), ("000124", "1")]
     # Each gate has 10 + 5 seconds of serial work. Between them take the
     # maximum of the parallel branches, dividing only the selected jobs.
-    expected = [(130, 105, 75, 105), (145, 115, 115, 95), (170, 135, 105, 135)]
-    columns = ("Observed gate time (s)", "Modeled baseline (s)", "Scenario 1 gate time (s)", "Scenario 2 gate time (s)")
+    expected = [(130, 105, 75, 30, 105, 0), (145, 115, 115, 0, 95, 20), (170, 135, 105, 30, 135, 0)]
+    columns = (
+        "Observed gate time (s)", "Modeled baseline (s)",
+        "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
+        "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
+    )
     for row, times in zip(rows, expected):
         assert tuple(float(row[column]) for column in columns) == pytest.approx(times)
         assert row["Gate job"] == "release-gate"
-        assert (row["Scenario 1"], row["Scenario 2"]) == ("Cache", "Shards")
+    assert [row["Cache hit"] for row in rows] == ["No", "Yes", "No"]
     assert rows[0]["First job start (UTC)"] == "2026-12-01T10:00:00Z"
     assert rows[0]["Gate finish (UTC)"] == "2026-12-01T10:02:10Z"
 
@@ -159,7 +163,7 @@ def test_text_summary_and_output_collision(weekly, capsys):
     assert scope.startswith("Compared 3 attempts")
     with output.open(encoding="utf-8-sig", newline="") as stream:
         columns = next(csv.reader(stream))
-    assert "Cache hit" not in columns and "Cache job" not in columns
+    assert "Cache hit" not in columns
     original = source.read_bytes()
     assert main(args[:-1] + [str(source)] + scenarios) == 2
     assert "would overwrite an input" in capsys.readouterr().err
@@ -183,7 +187,7 @@ def test_documented_export_and_nearest_rank_p90(tmp_path, capsys):
         reader = csv.DictReader(stream)
         rows = list(reader)
     assert len(rows) == 12
-    assert len(reader.fieldnames) == 16
+    assert len(reader.fieldnames) == 13
     assert rows[0]["Workflow name"] == "Synthetic release example"
     assert float(rows[0]["Scenario 1 gate time (s)"]) == pytest.approx(3145 / 3)
 

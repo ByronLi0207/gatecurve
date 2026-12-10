@@ -83,7 +83,7 @@ gatecurve compare-runs examples/weekly-ci-jobs.csv \
   --cache-job image-amd64 --output weekly.csv --format markdown
 ```
 
-The command writes one CSV row per run ID and attempt. It includes the gate, UTC timestamps, scenario names, and times and savings in seconds. The Markdown lists the speedups and target jobs once. Optional CSV columns appear when they have values. The file uses UTF-8 with a byte order mark for Excel. If IDs have leading zeros or more than 15 digits, import the ID column as text to preserve all digits in Excel.
+The command writes one CSV row per run ID and attempt. It includes the gate, UTC timestamps, and times and savings in seconds. CSV columns for scenarios 1 and 2 follow the order of the two `--scenario` flags. The Markdown lists each scenario's name, speedup, and target jobs. It names the cache job above the cache table. Optional CSV columns appear when they have values. The file uses UTF-8 with a byte order mark for Excel. If IDs have leading zeros or more than 15 digits, import the ID column as text to preserve all digits in Excel.
 
 The Markdown goes to standard output for pasting into a ticket. The file location goes to standard error in Markdown mode. Without `--format markdown`, the terminal prints the conclusion, `Saved run comparison: weekly.csv`, and the sample range.
 

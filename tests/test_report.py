@@ -26,8 +26,9 @@ def test_report_preserves_sub_millisecond_values_without_javascript():
 
 
 def test_report_marks_approximation_and_keeps_exact_milliseconds():
-    report = render((Job("target", 2001, target=True),))
-    assert 'id="current">≈ 1 s (2,001/2 ms)</strong>' in report
+    workflow = Workflow((Job("target", 3001, target=True),))
+    report = make_html(workflow, sweep(workflow), "Report test", speedup=3)
+    assert 'id="current">≈ 1 s (3,001/3 ms)</strong>' in report
 
 
 @pytest.mark.parametrize(
@@ -97,10 +98,10 @@ def test_report_displays_observed_span_and_archive_identity_when_provided():
 
 
 def test_report_marks_an_unknown_archive_attempt():
-    provenance = {"run_id": 123456, "run_attempt": None, "observed_span_ms": "2001/2"}
+    provenance = {"run_id": 123456, "run_attempt": None, "observed_span_ms": "3001/3"}
     report = render((Job("test", 1000),), provenance)
     assert 'GitHub Actions run <b>123456</b> · Attempt unknown' in report
-    assert 'Observed job span <b>≈ 1 s (2,001/2 ms)</b>' in report
+    assert 'Observed job span <b>≈ 1 s (3,001/3 ms)</b>' in report
 
 
 def test_long_witness_data_share_a_prefix_without_static_row_duplication():

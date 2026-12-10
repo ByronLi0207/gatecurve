@@ -18,9 +18,9 @@ from .report import format_seconds
 _HEADERS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc", "wall_seconds")
 _CSV_COLUMNS = (
     "Run ID", "Run attempt", "Run URL", "Workflow name", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
-    "Cache job", "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
-    "Scenario 1", "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
-    "Scenario 2", "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
+    "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
+    "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
+    "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
 )
 _POSITIVE_INTEGER = re.compile(r"[0-9]*[1-9][0-9]*")
 _EXCEL_DATES = (
@@ -221,7 +221,7 @@ def _utc(date):
     return date.isoformat().replace("+00:00", "Z")
 
 
-def csv_text(runs, gate, scenarios, cache_job):
+def csv_text(runs, gate):
     def label(text):
         # Keep labels as text when a spreadsheet would read them as formulas.
         return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
@@ -229,7 +229,6 @@ def csv_text(runs, gate, scenarios, cache_job):
     optional = {
         "Run URL": any(run.run_url for run in runs),
         "Workflow name": any(run.workflow_name for run in runs),
-        "Cache job": bool(cache_job),
         "Cache hit": any(run.cache_hit for run in runs),
     }
     indices = [index for index, name in enumerate(_CSV_COLUMNS) if optional.get(name, True)]
@@ -239,9 +238,9 @@ def csv_text(runs, gate, scenarios, cache_job):
     writer.writerow([_CSV_COLUMNS[index] for index in indices])
     for run in runs:
         row = [*run.key, label(run.run_url), label(run.workflow_name), label(gate), _utc(run.first_start), _utc(run.gate_finish),
-               label(cache_job or ""), run.cache_hit, _seconds_cell(run.observed), _seconds_cell(run.baseline)]
-        for scenario, projected in zip(scenarios, run.projected):
-            row.extend((label(scenario.name), _seconds_cell(projected), _seconds_cell(run.baseline - projected)))
+               run.cache_hit, _seconds_cell(run.observed), _seconds_cell(run.baseline)]
+        for projected in run.projected:
+            row.extend((_seconds_cell(projected), _seconds_cell(run.baseline - projected)))
         writer.writerow([row[index] for index in indices])
     return output.getvalue()
 
