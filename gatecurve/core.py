@@ -27,12 +27,13 @@ class _DependencyCycle(ValueError):
 
 @dataclass(frozen=True)
 class Job:
-    """One job with an integer baseline duration and named prerequisites."""
+    """One job with a runtime, named prerequisites, and an optional fixed wait."""
 
     id: str
     duration_ms: int
     needs: tuple[str, ...] = ()
     target: bool = False
+    queue_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,8 @@ class Workflow:
                 raise ValueError(f"duplicate job ID {job.id!r}")
             if type(job.duration_ms) is not int or not 0 <= job.duration_ms <= _MAX_DURATION_MS:
                 raise ValueError(f"job {job.id!r} duration_ms must be an integer from 0 to {_MAX_DURATION_MS}")
+            if type(job.queue_ms) is not int or not 0 <= job.queue_ms <= _MAX_DURATION_MS:
+                raise ValueError(f"job {job.id!r} queue_ms must be an integer from 0 to {_MAX_DURATION_MS}")
             if type(job.target) is not bool:
                 raise ValueError(f"job {job.id!r} target must be a boolean")
             if not isinstance(job.needs, tuple) or any(not isinstance(need, str) for need in job.needs):
@@ -150,7 +153,7 @@ def _longest_path(workflow: Workflow, x: Fraction, slope_direction: int) -> _Lin
     for job, parents in zip(workflow._ordered, workflow._parents):
         parent = max(parents, key=preference, default=-1)
         predecessor.append(parent)
-        fixed_ms = fixed[parent] if parent >= 0 else 0
+        fixed_ms = (fixed[parent] if parent >= 0 else 0) + job.queue_ms
         targeted_ms = slopes[parent] if parent >= 0 else 0
         if job.target:
             targeted_ms += job.duration_ms
@@ -217,7 +220,7 @@ def _scalar_makespan(workflow: Workflow, x: Fraction) -> int:
     for job, parents in zip(workflow._ordered, workflow._parents):
         start = max((finish_times[parent] for parent in parents), default=0)
         factor = x.numerator if job.target else x.denominator
-        finish_times.append(start + job.duration_ms * factor)
+        finish_times.append(start + job.queue_ms * x.denominator + job.duration_ms * factor)
     return max(finish_times[sink] for sink in workflow._sinks)
 
 
@@ -236,6 +239,7 @@ def _verify_path(workflow: Workflow, segment: Segment, label: str) -> None:
     fixed_ms = targeted_ms = 0
     for i in indices:
         job = workflow._ordered[i]
+        fixed_ms += job.queue_ms
         if job.target:
             targeted_ms += job.duration_ms
         else:

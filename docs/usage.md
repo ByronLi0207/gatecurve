@@ -2,7 +2,7 @@
 
 See the [README](../README.md) for installation and a first JSON example.
 
-For public runs, see [capture and import](actions.md). For certificates and scale checks, see [report verification](method.md).
+For public runs, see [GitHub Actions capture and import](actions.md) and [GitLab stage-based import](case-postorius-gitlab.md). For certificates and scale checks, see [report verification](method.md).
 
 ## Try the built-in example
 
@@ -47,6 +47,26 @@ Beyond that the target jobs no longer matter: the pipeline stays at 612.5 s.
 ```
 
 Paste the Markdown into a pull request or ticket. A switch ratio is the speedup at which two job chains tie and a different chain starts to set the finish time. Ratios marked "about" are rounded. Add `--details` to print exact ratios. Open `out/report.html` to explore the result.
+
+Use the optional `queue_s` column (or `Wait Time (s)`) to record how long each job waits after its prerequisites finish. A blank means zero. JSON uses `queue_ms`. The same wait applies at every speedup.
+
+```sh
+cat > wait.csv <<'CSV'
+id,duration_s,needs,target,Wait Time (s)
+build,10,,FALSE,1.25
+test,8,build,TRUE,3.5
+CSV
+gatecurve analyze wait.csv --speedup 2 --output-dir wait-report
+```
+
+```text
+Queue time column: 'Wait Time (s)'.
+At 2x speedup: 18.75 s, saving 4 s. Limited by: build > test
+Modeled pipeline time: 22.75 s. Limited by: build > test
+Open report: wait-report/report.html
+
+Target jobs: test
+```
 
 ## Estimate a speedup at a release gate
 

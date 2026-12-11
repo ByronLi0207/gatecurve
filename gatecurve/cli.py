@@ -29,6 +29,7 @@ from .formats import (
     verify_certificate,
     workflow_data,
 )
+from .gitlab import read_gitlab_jobs
 from .prepare_runs import prepare_runs
 from .publication import (
     ACTIONS_IMPORT,
@@ -487,6 +488,11 @@ def _parser():
     output.add_argument("--output-dir", type=Path, help="publish a snapshot with both workflow and provenance")
     importer.add_argument("--provenance-output", type=Path, help="optional timing sidecar when using --output")
 
+    gitlab = commands.add_parser("import-gitlab", help="convert GitLab jobs from a stage-ordered pipeline")
+    gitlab.add_argument("jobs", type=Path, help="saved Jobs API JSON array or job timing CSV")
+    gitlab.add_argument("--target", metavar="JOB", action="append", default=[], help="exact job name, repeatable")
+    gitlab.add_argument("--output", type=Path, required=True, help="write a workflow JSON file")
+
     check = commands.add_parser("verify", help="check a certificate against its input workflow")
     check.add_argument("workflow", type=Path, nargs="?")
     check.add_argument("certificate", type=Path, nargs="?")
@@ -580,6 +586,12 @@ def main(argv=None) -> int:
                 print(f"Provenance   {sidecar}")
             if snapshot is not None:
                 print(f"Current      {snapshot / CURRENT}")
+        elif arguments.command == "import-gitlab":
+            check_destinations([arguments.output], [arguments.jobs])
+            workflow, stages, columns = read_gitlab_jobs(arguments.jobs, arguments.target)
+            _write(arguments.output, json_text(workflow_data(workflow)))
+            print(f"Imported {len(workflow.jobs)} GitLab jobs to {arguments.output} using stages {' > '.join(stages)}.")
+            print(f"Fields used: {', '.join(columns)}.")
         elif arguments.command == "verify":
             snapshot = arguments.output_dir
             workflow_path, certificate_path = arguments.workflow, arguments.certificate
@@ -609,8 +621,9 @@ def main(argv=None) -> int:
             if not arguments.title.strip() or len(arguments.title) > 120:
                 raise ValueError("report title must contain 1 to 120 characters")
             workflow_path = arguments.workflow
+            selected_columns = {}
             if workflow_path.suffix.casefold() == ".csv":
-                workflow = read_workflow_csv(workflow_path)
+                workflow = read_workflow_csv(workflow_path, selected_columns=selected_columns)
             else:
                 try:
                     workflow = parse_workflow(read_json(workflow_path))
@@ -631,6 +644,8 @@ def main(argv=None) -> int:
                 provenance=metadata, markdown=arguments.format == "markdown", details=arguments.details,
                 factor=arguments.speedup, finish_at=arguments.finish_at,
             )
+            if "queue_s" in selected_columns:
+                print(f"Queue time column: {selected_columns['queue_s']!r}.", file=sys.stderr)
     except (ValueError, OSError, RecursionError) as exc:
         print(f"gatecurve: error: {exc}", file=sys.stderr)
         return 2

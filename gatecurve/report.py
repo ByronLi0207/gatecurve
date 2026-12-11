@@ -66,6 +66,7 @@ def _initial_path_rows(path, jobs, labels, selected) -> str:
     for job_id in path:
         job = jobs[job_id]
         duration = job.duration_ms * selected if job.target else job.duration_ms
+        duration += job.queue_ms
         label = labels.get(job_id)
         name = html.escape(label or job_id)
         key = f'<small class="job-key">ID: {html.escape(job_id)}</small>' if label else ""
@@ -143,6 +144,9 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
     baseline = segments[-1].fixed_ms + segments[-1].targeted_ms
     current = active.fixed_ms + selected * active.targeted_ms
     jobs = {job.id: job for job in workflow.jobs}
+    baseline_inputs = "Original job durations"
+    if any(job.queue_ms for job in workflow.jobs):
+        baseline_inputs += " and recorded waits"
     job_labels = {
         job_id: label for job_id, label in (provenance or {}).get("job_labels", {}).items()
         if label != job_id
@@ -183,6 +187,8 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
     job_data = {}
     for job in sorted(workflow.jobs, key=lambda job: job.id):
         entry = {"duration": str(job.duration_ms), "target": job.target}
+        if job.queue_ms:
+            entry["queue"] = str(job.queue_ms)
         if job.id in job_labels:
             entry["label"] = job_labels[job.id]
         job_data[job.id] = entry
@@ -237,6 +243,7 @@ def make_html(workflow: Workflow, segments: tuple[Segment, ...], title: str, pro
         target_inventory=_target_inventory(target_names),
         switches=switch_count,
         baseline=format_seconds(baseline),
+        baseline_inputs=baseline_inputs,
         archive_source=archive_source,
         observed_span=observed_span,
         current=_format_duration(current),

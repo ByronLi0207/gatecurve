@@ -1,5 +1,6 @@
 """Run the supported entry point as a separate process."""
 
+import csv
 import json
 import re
 import subprocess
@@ -26,6 +27,55 @@ def test_analyze_help_lists_actions_provenance():
     assert result.returncode == 0, result.stderr
     assert "--provenance" in result.stdout
     assert "observed job span" in result.stdout
+
+
+@pytest.mark.parametrize(("suffix", "baseline", "estimate", "name_field"), [
+    ("json", "58", "48", "name"),
+    ("csv", "53", "43", "job"),
+])
+def test_import_gitlab_infers_stage_dependencies_from_an_unedited_jobs_export(
+    tmp_path, suffix, baseline, estimate, name_field,
+):
+    jobs = [
+        ("publish", "deploy", "00:00:52", "00:00:58"),
+        ("test: [3.12]", "test", "00:00:25", "00:00:45"),
+        ("lint", "test", "00:00:19", "00:00:33"),
+        ("compile", "build", "00:00:05", "00:00:19"),
+    ]
+
+    def timestamp(clock):
+        return f"2026-12-11T{clock}Z"
+
+    source = tmp_path / f"jobs.{suffix}"
+    if suffix == "json":
+        source.write_text(json.dumps([
+            {"name": name, "job": "unused alias", "stage": stage, "created_at": timestamp("00:00:00"),
+             "started_at": timestamp(start), "finished_at": timestamp(finish), "duration": 0}
+            for name, stage, start, finish in jobs
+        ]), encoding="utf-8")
+    else:
+        with source.open("w", encoding="utf-8-sig", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["job", "stage", "started_at", "finished_at", "Runner"])
+            writer.writerows((name, stage, timestamp(start), timestamp(finish), "shared")
+                             for name, stage, start, finish in jobs)
+
+    output = tmp_path / "workflow.json"
+    imported = run("import-gitlab", source, "--target", "test: [3.12]", "--output", output)
+    assert imported.returncode == 0, imported.stderr
+    assert "stages build > test > deploy" in imported.stdout
+    assert f"Fields used: {name_field}, stage," in imported.stdout
+
+    workflow = {job["id"]: job for job in json.loads(output.read_text(encoding="utf-8"))["jobs"]}
+    assert workflow["test:3.12"]["needs"] == workflow["lint"]["needs"] == ["compile"]
+    assert workflow["test:3.12"]["target"] is True
+    assert workflow["test:3.12"]["queue_ms"] == 6000
+    assert workflow["publish"]["needs"] == ["lint", "test:3.12"]
+
+    analysis = run("analyze", output, "--speedup", "2", "--output-dir", tmp_path / "report")
+    assert analysis.returncode == 0, analysis.stderr
+    assert f"Modeled pipeline time: {baseline} s." in analysis.stdout
+    assert f"At 2x speedup: {estimate} s, saving 10 s." in analysis.stdout
 
 
 @pytest.mark.parametrize("command", [("demo",), ("analyze", ROOT / "examples" / "release-workflow.csv")])

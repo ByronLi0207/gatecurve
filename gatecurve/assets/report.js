@@ -297,9 +297,10 @@ function updatePathVisibility(witness, segment, show, reuseInitialRows = false) 
     for (const [index, id] of path.entries()) {
       const job = data.jobs[id];
       const duration = BigInt(job.duration);
+      const queue = BigInt(job.queue ?? 0);
       const time = fragment ? addPathRow(fragment, id, job) : list.children[index].lastElementChild;
-      if (job.target && duration !== 0n) witness.variableTimes.push([time, duration]);
-      else if (fragment) time.textContent = durationText(duration, 1n);
+      if (job.target && duration !== 0n) witness.variableTimes.push([time, duration, queue]);
+      else if (fragment) time.textContent = durationText(duration + queue, 1n);
     }
     if (fragment) {
       list.replaceChildren(fragment);
@@ -318,9 +319,10 @@ function updatePathVisibility(witness, segment, show, reuseInitialRows = false) 
 
 function updatePathTimes({ variableTimes }, [a, b]) {
   const formattedTimes = new Map();
-  for (const [time, duration] of variableTimes) {
-    if (!formattedTimes.has(duration)) formattedTimes.set(duration, durationText(duration * a, b));
-    setText(time, formattedTimes.get(duration));
+  for (const [time, duration, queue] of variableTimes) {
+    const numerator = duration * a + queue * b;
+    if (!formattedTimes.has(numerator)) formattedTimes.set(numerator, durationText(numerator, b));
+    setText(time, formattedTimes.get(numerator));
   }
 }
 

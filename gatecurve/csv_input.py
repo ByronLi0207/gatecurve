@@ -3,11 +3,13 @@
 import csv
 import re
 from pathlib import Path
+from typing import Optional
 
 from .core import Job, Workflow, _DependencyCycle, _JOB_ID, _MAX_DURATION_MS
 
 
 _COLUMNS = ("id", "duration_s", "needs", "target")
+_QUEUE_ALIASES = ("wait_s", "queue_seconds", "wait_seconds", "queue time (s)", "wait time (s)")
 _NON_UTF8 = re.compile(r"[\udc80-\udcff]")
 _SECONDS = re.compile(r"([+-]?)([0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+)(?:\.([0-9]+))?")
 _TARGET = {"true": True, "false": False, "1": True, "0": False}
@@ -90,13 +92,14 @@ def _milliseconds(seconds):
     return milliseconds
 
 
-def read_workflow_csv(path: Path) -> Workflow:
+def read_workflow_csv(path: Path, *, selected_columns: Optional[dict[str, str]] = None) -> Workflow:
+    """Read job timings and optionally identify the header used for fixed wait time."""
     # Preserve invalid bytes until the CSV parser has located their fields.
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
         rows = _rows(stream, path)
-        header_line, header = next(rows, (1, []))
-        _check_encoding(path, header_line, header)
-        header = [cell.casefold() for cell in header]
+        header_line, original_header = next(rows, (1, []))
+        _check_encoding(path, header_line, original_header)
+        header = [cell.casefold() for cell in original_header]
         columns = set()
         for position, column in enumerate(header, start=1):
             if not column:
@@ -107,6 +110,15 @@ def read_workflow_csv(path: Path) -> Workflow:
         for column in _COLUMNS:
             if column not in columns:
                 raise _error(path, header_line, column, "missing required header")
+        queue_column = "queue_s" if "queue_s" in columns else ""
+        if not queue_column:
+            matches = [alias for alias in _QUEUE_ALIASES if alias in columns]
+            if len(matches) > 1:
+                raise _error(path, header_line, "queue_s", f"ambiguous queue headers: {', '.join(matches)}")
+            if matches:
+                queue_column = matches[0]
+        if selected_columns is not None and queue_column:
+            selected_columns["queue_s"] = original_header[header.index(queue_column)]
 
         jobs = []
         lines_by_id = {}
@@ -128,6 +140,12 @@ def read_workflow_csv(path: Path) -> Workflow:
                 duration_ms = _milliseconds(row["duration_s"])
             except ValueError as exc:
                 raise _error(path, line, "duration_s", str(exc)) from exc
+            queue_ms = 0
+            if row.get(queue_column):
+                try:
+                    queue_ms = _milliseconds(row[queue_column])
+                except ValueError as exc:
+                    raise _error(path, line, queue_column, str(exc)) from exc
             needs = tuple(need.strip() for need in row["needs"].split(";")) if row["needs"] else ()
             if "" in needs:
                 raise _error(path, line, "needs", "empty job ID between semicolons")
@@ -136,7 +154,7 @@ def read_workflow_csv(path: Path) -> Workflow:
             target = row["target"].casefold()
             if target not in _TARGET:
                 raise _error(path, line, "target", "expected true, false, 1 or 0")
-            jobs.append(Job(job_id, duration_ms, needs, _TARGET[target]))
+            jobs.append(Job(job_id, duration_ms, needs, _TARGET[target], queue_ms=queue_ms))
             lines_by_id[job_id] = line
 
     if not jobs:

@@ -35,14 +35,17 @@ def parse_workflow(raw: object) -> Workflow:
         raise ValueError("jobs array is empty. Add at least one job with id and duration_ms.")
 
     jobs = []
-    fields = {"id", "duration_ms", "needs", "target"}
+    fields = {"id", "duration_ms", "needs", "target", "queue_ms"}
     for index, item in enumerate(raw["jobs"], start=1):
         if not isinstance(item, dict) or not {"id", "duration_ms"} <= set(item) <= fields:
-            raise ValueError(f"job {index}: expected id, duration_ms and optional needs and target")
+            raise ValueError(f"job {index}: expected id, duration_ms and optional needs, target and queue_ms")
         needs = item.get("needs", [])
         if not isinstance(needs, list):
             raise ValueError(f"job {index}: needs must be an array")
-        jobs.append(Job(item["id"], item["duration_ms"], tuple(needs), item.get("target", False)))
+        jobs.append(Job(
+            item["id"], item["duration_ms"], tuple(needs), item.get("target", False),
+            queue_ms=item.get("queue_ms", 0),
+        ))
     return Workflow(tuple(jobs))
 
 
@@ -54,6 +57,7 @@ def workflow_data(workflow: Workflow) -> dict:
                 "duration_ms": job.duration_ms,
                 "needs": sorted(job.needs),
                 "target": job.target,
+                **({"queue_ms": job.queue_ms} if job.queue_ms else {}),
             }
             for job in sorted(workflow.jobs, key=lambda job: job.id)
         ],

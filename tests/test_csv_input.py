@@ -36,6 +36,31 @@ def test_analyze_reads_a_spreadsheet_export(tmp_path, capsys):
     ]}
 
 
+@pytest.mark.parametrize(("queue_columns", "selected"), [
+    ("queue_s,Wait Time (s)", "queue_s"), ("Wait Time (s),notes", "Wait Time (s)"),
+])
+def test_analyze_counts_queue_time_without_speeding_it_up(queue_columns, selected, tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(
+        f"id,duration_s,needs,target,{queue_columns}\n"
+        "build,10,,FALSE,1.250,ignored\n"
+        "test,8,build,TRUE,3.500,ignored\n"
+        "lint,1,,FALSE,,ignored\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "analysis"
+
+    assert main(["analyze", str(path), "--speedup", "2", "--details", "--output-dir", str(output)]) == 0
+    captured = capsys.readouterr()
+    assert f"Queue time column: {selected!r}." in captured.err
+    assert "Modeled pipeline time: 22.75 s" in captured.out
+    assert "At 2x speedup: 18.75 s, saving 4 s" in captured.out
+    assert '<span>test<small>Targeted</small></span><strong>7.5 s</strong>' in (output / "report.html").read_text(
+        encoding="utf-8"
+    )
+    assert main(["verify", "--output-dir", str(output), "--check-report"]) == 0
+
+
 @pytest.mark.parametrize(("source", "line", "column"), [
     ("\nID,needs,target\nbuild,,true\n", 2, "'duration_s'"),
     ("ID,duration_s,Needs,target,id\nbuild,1,,true,duplicate\n", 1, "'id'"),
