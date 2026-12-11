@@ -71,12 +71,12 @@ def test_analyze_speedup_reports_an_arbitrary_factor_for_the_full_workflow(tmp_p
     assert "Then limited by" not in result.stdout
 
 
-def test_analyze_accepts_the_exact_switch_ratio_from_the_summary(tmp_path):
+def test_analyze_accepts_the_exact_switch_ratio_from_details(tmp_path):
     example = ROOT / "examples" / "pytest-bdd"
     args = ("analyze", example / "workflow.json", "--provenance", example / "provenance.json")
-    default = run(*args, "--output-dir", tmp_path / "default")
-    assert default.returncode == 0, default.stderr
-    ratio = re.search(r"At (\d+/\d+)x speedup and above", default.stdout)[1]
+    details = run(*args, "--output-dir", tmp_path / "details", "--details")
+    assert details.returncode == 0, details.stderr
+    ratio = re.search(r"^(\d+/\d+)x +", details.stdout, re.MULTILINE)[1]
     assert ratio == "181/162"
 
     output = tmp_path / "switch"
@@ -224,7 +224,7 @@ def test_demo_is_reproducible_and_verifiable(tmp_path):
     assert [row["targeted_ms"] for row in certificate["segments"]] == [0, 60000, 160000, 300000]
     verification = run("verify", generation / "workflow.json", generation / "certificate.json")
     assert verification.returncode == 0, verification.stderr
-    assert "Verified 4 segments" in verification.stdout
+    assert "Verified 4 speedup ranges" in verification.stdout
 
     report = (second / "report.html").read_text(encoding="utf-8")
     assert "228 s" in report
@@ -245,7 +245,7 @@ def test_zero_duration_target_on_the_limiting_path(tmp_path):
 
 
 @pytest.mark.parametrize("output_format", ["text", "markdown"])
-def test_analyze_marks_the_rounded_switch_and_gives_the_exact_floor_threshold(tmp_path, output_format):
+def test_analyze_describes_the_floor_at_a_rounded_switch_in_plain_language(tmp_path, output_format):
     source = tmp_path / "near.csv"
     source.write_text(
         "id,duration_s,needs,target\n"
@@ -256,7 +256,9 @@ def test_analyze_marks_the_rounded_switch_and_gives_the_exact_floor_threshold(tm
     result = run("analyze", source, "--format", output_format, "--output-dir", tmp_path / "out")
     assert result.returncode == 0, result.stderr
     assert "about 1.01x" in result.stdout
-    assert "At 2000/1971x speedup and above, the pipeline stays at 1,971 s." in result.stdout
+    assert "Beyond the last switch, the pipeline stays at 1,971 s." in result.stdout
+    assert "Use --details for the exact speedup." in result.stdout
+    assert "2000/1971" not in result.stdout
 
 
 def test_text_speedup_keeps_distinct_switches_near_baseline(tmp_path):
@@ -537,7 +539,7 @@ def test_verify_output_directory_uses_the_current_generation(tmp_path):
     assert str(current / "certificate.json") in result.stdout
     pinned = run("verify", "--output-dir", output, "--check-report")
     assert pinned.returncode == 0, pinned.stderr
-    assert "Verified 1 segment for the declared workflow." in pinned.stdout
+    assert "Verified 1 speedup range for the declared workflow." in pinned.stdout
     mixed = run("verify", plan, "--output-dir", output)
     assert mixed.returncode == 2 and "choose" in mixed.stderr.lower()
 

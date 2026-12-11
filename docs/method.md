@@ -66,7 +66,8 @@ gatecurve verify --output-dir out --check-report
 ```
 
 ```text
-Verified 1 segment for the declared workflow.
+Verified 1 speedup range for the declared workflow.
+Within each range, the same chain of jobs determines when the workflow finishes.
 Verified the report at out/report.html.
 ```
 

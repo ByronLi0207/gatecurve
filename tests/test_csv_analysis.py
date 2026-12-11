@@ -129,7 +129,10 @@ def test_release_csv_markdown_matches_exhaustive_path_envelope(tmp_path):
     assert max(fixed + switch * targeted for fixed, targeted, _ in lines) == 612500
     verified = run("verify", "--output-dir", output, "--check-report")
     assert verified.returncode == 0, verified.stderr
-    assert "Verified 2 segments" in verified.stdout
+    assert verified.stdout.splitlines()[:2] == [
+        "Verified 2 speedup ranges for the declared workflow.",
+        "Within each range, the same chain of jobs determines when the workflow finishes.",
+    ]
 
 
 def test_markdown_distinguishes_nearby_switches_and_preserves_exact_time(tmp_path):

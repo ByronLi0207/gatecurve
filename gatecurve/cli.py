@@ -268,7 +268,9 @@ def _summary_lines(
     if segments[0].targeted_ms == 0 and len(segments) > 1:
         floor_factor = 1 / segments[0].hi
         if not details and (floor_factor * 100).denominator != 1:
-            lines.append(f"At {floor_factor}x speedup and above, the {subject} stays at {floor}.")
+            lines.append(
+                f"Beyond the last switch, the {subject} stays at {floor}. Use --details for the exact speedup."
+            )
         else:
             lines.append(f"Beyond that the target jobs no longer matter: the {subject} stays at {floor}.")
     elif segments[0].targeted_ms == 0:
@@ -507,8 +509,9 @@ def main(argv=None) -> int:
             if arguments.check_report:
                 report_path = snapshot / "report.html"
                 check_report_generation(generation, report_path)
-            label = "segment" if len(segments) == 1 else "segments"
+            label = "speedup range" if len(segments) == 1 else "speedup ranges"
             print(f"Verified {len(segments)} {label} for the declared workflow.")
+            print("Within each range, the same chain of jobs determines when the workflow finishes.")
             if arguments.check_report:
                 print(f"Verified the report at {report_path}.")
         else:

@@ -50,7 +50,7 @@ Paste the Markdown into a pull request or ticket. Switch ratios marked "about" a
 
 ## Estimate a speedup at a release gate
 
-Use `--speedup X` with a decimal or ratio of at least 1 for all jobs marked as targets. For an exact switch, copy the ratio without the trailing `x`. The HTML report opens at that factor. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON. Add `--details` for switch points and a saved calculation.
+Use `--speedup X` with a decimal or ratio of at least 1 for all jobs marked as targets. Add `--details` to print exact switch ratios and save the calculation. To set `--speedup` to an exact switch, copy the ratio without the trailing `x`. The HTML report opens at that factor. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON.
 
 The [synthetic release workflow](../examples/release-gate.csv) is in the repository checkout. If you only installed the package, clone the repository first.
 

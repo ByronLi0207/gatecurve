@@ -44,7 +44,7 @@ Target jobs: test (3.11, windows-11-arm)
 Speedup of target jobs  Pipeline time  Then limited by
 about 1.54x             193 s          test (3.11, windows-latest) > coveralls-finish
 
-At 139/90x speedup and above, the pipeline stays at 193 s.
+Beyond the last switch, the pipeline stays at 193 s. Use --details for the exact speedup.
 ```
 
 Open `build/black/report.html` and use the exact switch picker to see both paths at the switch. Add `--details` to the analysis command to save a certificate, then run `gatecurve verify --output-dir build/black --check-report` to check the model and report.

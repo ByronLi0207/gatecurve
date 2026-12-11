@@ -46,7 +46,7 @@ Target jobs: test-run (3.10, py3.10, false, false)
 Speedup of target jobs  Pipeline time  Then limited by
 about 1.12x             362 s          Build package > test-run (3.11, py3.11, false, false) > Upload release to PyPI
 
-At 181/162x speedup and above, the pipeline stays at 362 s.
+Beyond the last switch, the pipeline stays at 362 s. Use --details for the exact speedup.
 ```
 
 Open `out/report.html` to explore the curve. At about 1.12× speedup, the Python 3.11 test job takes over. Speeding up the Python 3.10 job alone can save at most 38 seconds in this model.
