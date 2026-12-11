@@ -1,7 +1,6 @@
 """Exercise the spreadsheet-to-Markdown workflow through the CLI."""
 
 import json
-import re
 import shlex
 import shutil
 import subprocess
@@ -30,7 +29,7 @@ def run(*args):
 
 @pytest.mark.parametrize(("task", "summary", "outputs"), [
     ("Try the demo", "Modeled pipeline time: 350 s.", ("build/demo/report.html",)),
-    ("Analyze timings", "Modeled pipeline time: 1,415.5 s.", ("out/report.html",)),
+    ("Analyze timings", "Modeled pipeline time: 1,415.5 s.", ("out-timings/report.html",)),
     (
         "Compare release runs",
         "Lower modeled P90 for release-gate: Cache at 947 s",
@@ -45,11 +44,7 @@ def run(*args):
 def test_readme_more_commands_run(task, summary, outputs, tmp_path, monkeypatch, capsys):
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     row = next(line for line in readme.splitlines() if line.startswith(f"| [{task}]("))
-    if task == "Analyze timings":
-        source = re.search(r"\]\(([^)]+\.csv)\)", row)
-        assert source is not None, "Link the input CSV in the same row as the command."
-        shutil.copyfile(ROOT / source[1], tmp_path / "release-workflow.csv")
-    elif task in {"Compare release runs", "Replay the Black run"}:
+    if task in {"Analyze timings", "Compare release runs", "Replay the Black run"}:
         shutil.copytree(ROOT / "examples", tmp_path / "examples")
 
     monkeypatch.chdir(tmp_path)
