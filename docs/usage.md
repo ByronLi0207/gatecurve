@@ -307,7 +307,7 @@ The loop keeps the attempts it could download and reports each fetch failure wit
 
 Use saved successful, complete attempts such as the output of `collect-runs`. Keep the `collect-runs` summary for the selection window and exclusions. Remove cache rows for excluded attempts. If you have the original run list and attempt details, [make the full report in one command](#make-a-monthly-report-from-saved-exports).
 
-Save the workflow that ran for each `headSha` at `revisions/<full-sha>/release.yml`. Commits share a group when their parsed workflow settings match. Comments, indentation, and equivalent YAML styles can share a group. A change to a setting such as `max-parallel` starts a separate group. The order of lists and matrix axes is retained.
+Save the workflow that ran for each `headSha` at `revisions/<full-sha>/release.yml`. Commits share a group when their parsed workflow settings match. Comments, indentation, and equivalent YAML styles can share a group. Fixed matrix `max-parallel` values such as `2` and `'2'` share a group when they specify the same slot count and the other settings match. The order of lists and matrix axes is retained.
 
 Gatecurve reads each workflow group's fixed matrix limits from its saved YAML. If a limit depends on values from the run, supply the actual limits using `--max-parallel N JOB [JOB ...]`. These options replace all saved limits in every workflow group. If the manual limits or the job names differ across revisions, split the saved attempts and compare each set separately.
 

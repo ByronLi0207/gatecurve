@@ -13,6 +13,7 @@ from typing import Optional, Union
 
 from . import __version__
 from .actions_capture import read_workflow_yaml
+from .actions_topology import _matrix_limit
 from .compare_runs import Run, Scenario, _CACHE_LABELS, _Timing, _p90, _seconds_cell, _timestamp, _utc, compare_attempts
 from .csv_input import _error
 from .prepare_runs import _draft_needs, _positive_id, _read_attempt, _read_cache, _run_records
@@ -216,11 +217,15 @@ def _workflow_key(workflow, path=(), active=None):
     try:
         if isinstance(workflow, list):
             return list, tuple(_workflow_key(value, path, active) for value in workflow)
-        entries = tuple((_workflow_key(key), _workflow_key(value, (*path, key), active))
-                        for key, value in workflow.items())
+        matrix_strategy = len(path) == 3 and path[0] == "jobs" and path[2] == "strategy" and "matrix" in workflow
+        entries = []
+        for key, value in workflow.items():
+            if matrix_strategy and key == "max-parallel":
+                value = _matrix_limit(value) or value
+            entries.append((_workflow_key(key), _workflow_key(value, (*path, key), active)))
         # Matrix axis order can change the expanded names of unnamed jobs.
         ordered = path[:1] == ("jobs",) and path[2:4] == ("strategy", "matrix")
-        return dict, entries if ordered else frozenset(entries)
+        return dict, tuple(entries) if ordered else frozenset(entries)
     finally:
         active.remove(id(workflow))
 

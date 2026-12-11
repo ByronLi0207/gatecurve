@@ -129,6 +129,23 @@ def test_monthly_uses_constant_max_parallel_values(tmp_path, capsys, value):
     assert _p90(rows, BASELINE) == 261
 
 
+def test_monthly_groups_quoted_and_integer_max_parallel(tmp_path, capsys):
+    runs = EXAMPLE / "runs.jsonl"
+    first, second, *_ = _read_runs(runs)
+    revisions = copytree(EXAMPLE / "revisions", tmp_path / "revisions")
+    workflow = revisions / first["headSha"] / "release.yml"
+    source = workflow.read_text(encoding="utf-8")
+    workflow.write_text(source.replace("max-parallel: 2", "max-parallel: '2'"), encoding="utf-8")
+    output = tmp_path / "month.csv"
+
+    assert main(_arguments(runs, revisions, output)) == 0
+
+    assert "Compared 6 attempts across 3 commits and 2 workflow groups." in capsys.readouterr().out
+    groups = {row["Commit SHA"]: row["Workflow group"] for row in _read_report(output)}
+    assert groups[first["headSha"]] == groups[second["headSha"]]
+    assert len(set(groups.values())) == 2
+
+
 def test_monthly_requires_explicit_limits_for_dynamic_max_parallel(tmp_path, capsys):
     revisions = _revisions_with_two_slot_value(tmp_path, "${{ inputs.slots }}")
     output = tmp_path / "month.csv"
