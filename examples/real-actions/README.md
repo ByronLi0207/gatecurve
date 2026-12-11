@@ -24,8 +24,6 @@ Three successful first attempts used the same workflow definition and target job
 
 Install Gatecurve as shown in the [README](../../README.md#install). Run from the checkout root. The bundled archive carries every job from this attempt. The plan maps the archived display names to unique local IDs and expands the workflow's `needs: test` into every test matrix cell. A PyPy Windows ARM cell is excluded by the source matrix. The four `uvloop` rows are independent in this push.
 
-Run `gatecurve import-actions --help` to list the import options. The output begins with `usage: gatecurve import-actions`.
-
 ```sh
 gatecurve import-actions examples/real-actions/plan.json \
   examples/real-actions/capture.json --output build/black-input/workflow.json \
@@ -50,6 +48,26 @@ At 139/90x speedup and above, the pipeline stays at 193 s.
 ```
 
 Open `build/black/report.html` and use the exact switch picker to see both paths at the switch. Add `--details` to the analysis command to save a certificate, then run `gatecurve verify --output-dir build/black --check-report` to check the model and report.
+
+## Replay all three attempts
+
+Run the commands above for Nov 27. For the other two dates, use the same reviewed plan with each archived attempt. Each report gives the observed span, modeled baseline, shortest modeled time, and switch shown in the table.
+
+```sh
+gatecurve import-actions examples/real-actions/plan.json \
+  examples/real-actions/comparison/capture-45524587923.json \
+  --output build/black-nov25-input/workflow.json \
+  --provenance-output build/black-nov25-input/provenance.json
+gatecurve analyze build/black-nov25-input/workflow.json --output-dir build/black-nov25 \
+  --provenance build/black-nov25-input/provenance.json
+
+gatecurve import-actions examples/real-actions/plan.json \
+  examples/real-actions/comparison/capture-46689770059.json \
+  --output build/black-dec01-input/workflow.json \
+  --provenance-output build/black-dec01-input/provenance.json
+gatecurve analyze build/black-dec01-input/workflow.json --output-dir build/black-dec01 \
+  --provenance build/black-dec01-input/provenance.json
+```
 
 ## Provenance
 

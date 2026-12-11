@@ -105,7 +105,7 @@ def _compare_runs(arguments):
     runs = compare_runs(arguments.jobs, arguments.needs, gate, scenarios, cache_job)
     markdown = arguments.format == "markdown"
     summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown)
-    _write(output, csv_text(runs, gate))
+    _write(output, csv_text(runs, gate, scenarios))
     saved = f"Saved run comparison: {output}"
     if markdown:
         print(summary, flush=True)

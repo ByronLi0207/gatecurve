@@ -19,8 +19,6 @@ _HEADERS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at
 _CSV_COLUMNS = (
     "Run ID", "Run attempt", "Run URL", "Workflow name", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
     "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
-    "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
-    "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
 )
 _POSITIVE_INTEGER = re.compile(r"[0-9]*[1-9][0-9]*")
 _EXCEL_DATES = (
@@ -213,7 +211,7 @@ def _utc(date):
     return date.isoformat().replace("+00:00", "Z")
 
 
-def csv_text(runs, gate):
+def csv_text(runs, gate, scenarios):
     def label(text):
         # Keep labels as text when a spreadsheet would read them as formulas.
         return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
@@ -223,11 +221,14 @@ def csv_text(runs, gate):
         "Workflow name": any(run.workflow_name for run in runs),
         "Cache hit": any(run.cache_hit for run in runs),
     }
-    indices = [index for index, name in enumerate(_CSV_COLUMNS) if optional.get(name, True)]
+    columns = list(_CSV_COLUMNS)
+    for scenario in scenarios:
+        columns.extend((f"Scenario {scenario.name} gate time (s)", f"Scenario {scenario.name} saving (s)"))
+    indices = [index for index, name in enumerate(columns) if optional.get(name, True)]
     output = StringIO(newline="")
     output.write("\ufeff")
     writer = csv.writer(output)
-    writer.writerow([_CSV_COLUMNS[index] for index in indices])
+    writer.writerow([columns[index] for index in indices])
     for run in runs:
         row = [*run.key, label(run.run_url), label(run.workflow_name), label(gate), _utc(run.first_start), _utc(run.gate_finish),
                run.cache_hit, _seconds_cell(run.observed), _seconds_cell(run.baseline)]

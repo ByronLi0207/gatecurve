@@ -77,8 +77,8 @@ def test_compare_runs_keeps_attempt_keys_and_reports_independent_gate_times(week
     assert reader.fieldnames == [
         "Run ID", "Run attempt", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
         "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
-        "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
-        "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
+        "Scenario Cache gate time (s)", "Scenario Cache saving (s)",
+        "Scenario Shards gate time (s)", "Scenario Shards saving (s)",
     ]
     assert [(row["Run ID"], row["Run attempt"]) for row in rows] == [("000123", "1"), ("000123", "2"), ("000124", "1")]
     # Each gate has 10 + 5 seconds of serial work. Between them take the
@@ -86,8 +86,8 @@ def test_compare_runs_keeps_attempt_keys_and_reports_independent_gate_times(week
     expected = [(130, 105, 75, 30, 105, 0), (145, 115, 115, 0, 95, 20), (170, 135, 105, 30, 135, 0)]
     columns = (
         "Observed gate time (s)", "Modeled baseline (s)",
-        "Scenario 1 gate time (s)", "Scenario 1 saving (s)",
-        "Scenario 2 gate time (s)", "Scenario 2 saving (s)",
+        "Scenario Cache gate time (s)", "Scenario Cache saving (s)",
+        "Scenario Shards gate time (s)", "Scenario Shards saving (s)",
     )
     for row, times in zip(rows, expected):
         assert tuple(float(row[column]) for column in columns) == pytest.approx(times)
@@ -189,7 +189,17 @@ def test_documented_export_and_nearest_rank_p90(tmp_path, capsys):
     assert len(rows) == 12
     assert len(reader.fieldnames) == 13
     assert rows[0]["Workflow name"] == "Synthetic release example"
-    assert float(rows[0]["Scenario 1 gate time (s)"]) == pytest.approx(3145 / 3)
+    assert float(rows[0]["Scenario Cache gate time (s)"]) == pytest.approx(3145 / 3)
+
+
+def test_scenario_csv_headers_keep_formula_like_names_as_text(weekly):
+    _, _, output, args, scenarios = weekly
+    scenarios[1] = '=Cache, "quick"'
+    assert main(args + scenarios) == 0
+    with output.open(encoding="utf-8-sig", newline="") as stream:
+        first = next(csv.DictReader(stream))
+    assert first['Scenario =Cache, "quick" gate time (s)'] == "75"
+    assert first['Scenario =Cache, "quick" saving (s)'] == "30"
 
 
 def test_same_scenario_times_report_a_tie(weekly, capsys):

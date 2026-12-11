@@ -120,8 +120,8 @@ def test_prepare_runs_feeds_compare_runs_with_original_keys_and_times(monthly, t
     assert [first["Cache hit"], second["Cache hit"]] == ["No", "Yes"]
     assert float(first["Observed gate time (s)"]) == pytest.approx(21 * 60 + 14)
     assert float(first["Modeled baseline (s)"]) == pytest.approx(12 + 1250.25 + 6)
-    assert float(first["Scenario 1 gate time (s)"]) == pytest.approx(12 + 900 + 6)
-    assert float(first["Scenario 2 gate time (s)"]) == pytest.approx(12 + 1250.25 + 6)
+    assert float(first["Scenario Cache gate time (s)"]) == pytest.approx(12 + 900 + 6)
+    assert float(first["Scenario Shards gate time (s)"]) == pytest.approx(12 + 1250.25 + 6)
 
 
 @pytest.mark.parametrize("cache_option", [False, True])

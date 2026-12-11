@@ -75,8 +75,6 @@ Target jobs: `build-release`
 
 ## Compare speedups across release runs
 
-Run `gatecurve compare-runs --help` to list the options. The output begins with `usage: gatecurve compare-runs`.
-
 Run from the checkout root. The [sample job export](../examples/weekly-ci-jobs.csv) and [dependency map](../examples/weekly-release-needs.json) are synthetic. The export has 132 job rows from 12 successful attempts of the same workflow.
 
 ```sh
@@ -87,7 +85,7 @@ gatecurve compare-runs examples/weekly-ci-jobs.csv \
   --cache-job image-amd64 --output weekly.csv --format markdown
 ```
 
-The command writes one CSV row per run ID and attempt. It includes the gate, UTC timestamps, and times and savings in seconds. CSV columns for scenarios 1 and 2 follow the order of the two `--scenario` flags. The Markdown lists each scenario's name, speedup, and target jobs. It names the cache job above the cache table. Optional CSV columns appear when they have values. The file uses UTF-8 with a byte order mark for Excel. If IDs have leading zeros or more than 15 digits, import the ID column as text to preserve all digits in Excel.
+The command writes one CSV row per run ID and attempt. It includes the gate, UTC timestamps, and times and savings in seconds. The four scenario columns in `weekly.csv` are `Scenario Cache gate time (s)`, `Scenario Cache saving (s)`, `Scenario Shards gate time (s)`, and `Scenario Shards saving (s)`. The name in each header comes from its `--scenario` flag. The Markdown lists each scenario's name, speedup, and target jobs. It names the cache job above the cache table. Optional CSV columns appear when they have values. The file uses UTF-8 with a byte order mark for Excel. If IDs have leading zeros or more than 15 digits, import the ID column as text to preserve all digits in Excel.
 
 The Markdown goes to standard output for pasting into a ticket. The file location goes to standard error in Markdown mode. Without `--format markdown`, the terminal prints the conclusion, `Saved run comparison: weekly.csv`, and the sample range.
 
@@ -165,7 +163,7 @@ Lower modeled P90 for Promote gate: Cache at 529 s (down 134 s from 663 s).
 Compared 6 attempts from 2026-11-09T08:04:12Z to 2026-12-08T17:41:56Z.
 ```
 
-The Markdown summary includes both speedups and the cache groups. The CSV at `build/monthly-release/month.csv` includes the link for each attempt.
+The Markdown summary includes both speedups and the cache groups. The CSV at `build/monthly-release/month.csv` uses the same Cache and Shards headers as `weekly.csv` and includes the link for each attempt.
 
 For your own export, save one JSON object per line with `databaseId`, `attempt`, and `jobs`. The optional `url` field carries the run link. Each job needs its ID, name, conclusion, and timestamps as exported by the GitHub CLI. Blank lines are allowed. To save one attempt from the relevant GitHub checkout, replace the sample ID and attempt in `gh run view 123456789 --attempt 1 --json databaseId,attempt,jobs,url,conclusion --jq . >> runs.jsonl`. [GitHub CLI manual](https://cli.github.com/manual/gh_run_view)
 
