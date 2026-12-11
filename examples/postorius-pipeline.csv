@@ -1,0 +1,9 @@
+id,duration_s,needs,target
+"qa",108.506,"",false
+"semgrep-sast",84.583,"qa",false
+"test-django52:311",547.562,"qa",true
+"test-django52:312",509.596,"qa",true
+"test-django52:313",527.676,"qa",true
+"test-django52:314",536.356,"qa",true
+"released",99.973,"qa",false
+"coverage",449.475,"qa",false
