@@ -219,7 +219,9 @@ def compare_monthly(runs_path, revisions, workflow_file, gate, scenarios, cache_
     groups = []
     for content in sorted(buckets, key=lambda data: (sha256(data).digest(), data)):
         path, attempts, commits = buckets[content]
-        needs, inferred = _draft_needs(path, runs_path, attempts, workflow_bytes=content)
+        needs, inferred = _draft_needs(
+            path, runs_path, attempts, workflow_bytes=content, require_parallel_limits=not parallel_limits,
+        )
         limits = tuple(parallel_limits) if parallel_limits else inferred
         timings = {}
         for attempt_key, record in attempts.items():

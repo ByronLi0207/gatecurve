@@ -10,6 +10,8 @@ from .actions import draft_plan
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 _NAME_REFERENCE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}")
+_POSITIVE_DECIMAL = re.compile(r"[1-9][0-9]*")
+_CONSTANT_FROM_JSON = re.compile(r"\$\{\{\s*fromJSON\s*\(\s*'([1-9][0-9]*)'\s*\)\s*\}\}", re.IGNORECASE)
 _MAX_MATRIX_CELLS = 256
 _MAX_HINT_EDGES = 200_000
 
@@ -20,8 +22,8 @@ def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tupl
     return plan, warnings
 
 
-def infer_workflow_topology(workflow: object, jobs_payload: object):
-    """Return an unreviewed plan, topology warnings, and literal matrix limits.
+def infer_workflow_topology(workflow: object, jobs_payload: object, *, require_parallel_limits=False):
+    """Return an unreviewed plan, topology warnings, and fixed matrix limits.
 
     Apply hints only after literal workflow job names match the archive one
     to one. Use the observed set of jobs without evaluating job conditions.
@@ -93,10 +95,33 @@ def infer_workflow_topology(workflow: object, jobs_payload: object):
     limits = []
     for group, job in jobs.items():
         strategy = job.get("strategy", {})
-        limit = strategy.get("max-parallel")
-        if "matrix" in strategy and type(limit) is int and limit > 0:
+        if "matrix" not in strategy or "max-parallel" not in strategy:
+            continue
+        limit = _matrix_limit(strategy["max-parallel"])
+        if limit is not None:
             limits.append((limit, tuple(groups[group])))
+        elif require_parallel_limits:
+            raise ValueError(
+                f"jobs.{group}.strategy.max-parallel needs a fixed positive integer. "
+                "Use a value such as 2 or supply the actual slot limits with --max-parallel."
+            )
     return plan, tuple(warnings), tuple(limits)
+
+
+def _matrix_limit(value):
+    if type(value) is int and value > 0:
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        match = _CONSTANT_FROM_JSON.fullmatch(text)
+        if match:
+            text = match[1]
+        if _POSITIVE_DECIMAL.fullmatch(text):
+            try:
+                return int(text)
+            except ValueError:
+                return None
+    return None
 
 
 def _job_names(group: str, job: dict) -> list[str]:

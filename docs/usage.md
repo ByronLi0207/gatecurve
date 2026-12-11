@@ -216,7 +216,7 @@ Median saving per attempt by recorded cache hit for Build image (amd64).
 
 The file message is `Saved run comparison: build/limited-release/month.csv`. The Excel-ready CSV keeps the run ID, attempt, link when present, and both scenarios' times in seconds. `Lower gate time` compares the two scenarios for that attempt. The Markdown summary goes to standard output and the file message goes to standard error.
 
-The prepared dependency file carries integer `strategy.max-parallel` limits and the job names that share each limit. The Markdown lists the limits used in the model. To supply your own limits, give one `--max-parallel N JOB [JOB ...]` per group. Explicit groups replace all limits from the prepared file. Supply your own groups when the workflow sets limits with expressions. Include every job that shares those slots, even if the gate does not depend on it. A job can belong to one group.
+The prepared dependency file carries fixed `strategy.max-parallel` limits and the job names that share each limit. Gatecurve reads positive integers such as `2`, quoted decimal integers such as `'2'`, and expressions of the form `${{ fromJSON('2') }}`. The Markdown lists the limits used in the model. For other expressions, supply the actual limits to `compare-runs` using one `--max-parallel N JOB [JOB ...]` per group. Explicit groups replace all limits from the prepared file. Include every job that shares those slots, even if the gate does not depend on it. A job can belong to one group.
 
 The recorded timestamps set priority among ready jobs. The model leaves out runner shortages, queues shared with other attempts, and setup delays beyond the job durations. With a dependency file that has no limits and no explicit groups, this example gives Cache a modeled P90 of 246.667 s against an unlimited baseline of 344 s.
 
@@ -306,6 +306,8 @@ The loop keeps the attempts it could download and reports each fetch failure wit
 Use saved successful, complete attempts such as the output of `collect-runs`. Keep the `collect-runs` summary for the selection window and exclusions. The comparison reads only the attempts in the collected JSONL. Remove cache rows for excluded attempts. To get local exports from GitHub, see the [optional `gh` loop](#save-a-run-list-and-every-attempt-with-gh).
 
 Save the workflow that ran for each `headSha` at `revisions/<full-sha>/release.yml`. When the workflow ran from that commit, `git show "${sha}:.github/workflows/release.yml"` prints the YAML from a local checkout that has the commit. The command groups byte-for-byte matches and compares the scenarios within each group. A change to the workflow file starts a separate group.
+
+Gatecurve reads each workflow group's fixed matrix limits from its saved YAML. If a limit depends on values from the run, supply the actual limits using `--max-parallel N JOB [JOB ...]`. These options replace all saved limits in every workflow group. If the manual limits or the job names differ across revisions, split the saved attempts and compare each set separately.
 
 The [saved attempts](../examples/monthly-handoff/runs.jsonl), workflow revisions, and [cache records](../examples/monthly-handoff/cache.csv) are synthetic. Two commits used the same two-slot workflow. A third used a four-slot workflow. Install the Actions extra as shown above and run from the checkout root.
 

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha1, sha256
 from math import ceil
 from pathlib import Path, PureWindowsPath
+from shutil import copytree
 
 import pytest
 
@@ -49,6 +50,15 @@ def _read_report(path):
 def _p90(rows, column):
     values = sorted(float(row[column]) for row in rows)
     return values[ceil(0.9 * len(rows)) - 1]
+
+
+def _revisions_with_two_slot_value(tmp_path, value):
+    revisions = copytree(EXAMPLE / "revisions", tmp_path / "revisions")
+    for workflow in revisions.glob("*/release.yml"):
+        source = workflow.read_text(encoding="utf-8")
+        if "max-parallel: 2" in source:
+            workflow.write_text(source.replace("max-parallel: 2", f"max-parallel: {value}"), encoding="utf-8")
+    return revisions
 
 
 def test_monthly_example_keeps_original_attempts_and_both_workflow_groups(tmp_path, capsys):
@@ -100,6 +110,42 @@ def test_monthly_example_keeps_original_attempts_and_both_workflow_groups(tmp_pa
     assert Path(text.splitlines()[1].removeprefix("Saved monthly comparison: ")) == output
     assert text.count("At most 2 in parallel") == 2
     assert "At most 4 in parallel" not in text
+
+
+@pytest.mark.parametrize("value", ["'2'", "${{ fromJSON('2') }}"], ids=["quoted", "from-json"])
+def test_monthly_uses_constant_max_parallel_values(tmp_path, capsys, value):
+    revisions = _revisions_with_two_slot_value(tmp_path, value)
+    output = tmp_path / "month.csv"
+
+    assert main(_arguments(EXAMPLE / "runs.jsonl", revisions, output)) == 0
+
+    stdout, stderr = capsys.readouterr()
+    assert not stderr
+    assert "Cache in 1, Shards in 1" in stdout
+    assert "At most 2 in parallel" in stdout and "At most 4 in parallel" in stdout
+    rows = [row for row in _read_report(output)
+            if f"max-parallel: {value}" in (revisions / row["Commit SHA"] / "release.yml").read_text(encoding="utf-8")]
+    assert _p90(rows, BASELINE) == 261
+
+
+def test_monthly_requires_explicit_limits_for_dynamic_max_parallel(tmp_path, capsys):
+    revisions = _revisions_with_two_slot_value(tmp_path, "${{ inputs.slots }}")
+    output = tmp_path / "month.csv"
+    args = _arguments(EXAMPLE / "runs.jsonl", revisions, output)
+
+    assert main(args) == 2
+
+    error = capsys.readouterr().err
+    assert any(str(path) in error for path in revisions.glob("*/release.yml")
+               if "inputs.slots" in path.read_text(encoding="utf-8"))
+    assert "jobs.integration.strategy.max-parallel" in error
+    assert "positive integer" in error and "--max-parallel" in error
+    assert not output.exists()
+
+    assert main([*args, "--max-parallel", "2", *SHARDS]) == 0
+    stdout, stderr = capsys.readouterr()
+    assert not stderr
+    assert stdout.count("At most 2 in parallel") == 2
 
 
 def test_monthly_matches_exact_bytes_even_when_dependencies_are_identical(tmp_path, capsys):

@@ -168,7 +168,7 @@ def _read_runs(path, head_sha=None):
     return attempts, other_attempts
 
 
-def _draft_needs(path, run_path, attempts, *, workflow_bytes=None):
+def _draft_needs(path, run_path, attempts, *, workflow_bytes=None, require_parallel_limits=False):
     (run_id, _), first = next(iter(attempts.items()))
     rows = [
         {"id": job.id, "run_id": run_id, "name": name, "status": "completed", "conclusion": "success",
@@ -177,7 +177,9 @@ def _draft_needs(path, run_path, attempts, *, workflow_bytes=None):
     ]
     try:
         workflow = read_workflow_yaml(path.read_bytes() if workflow_bytes is None else workflow_bytes)
-        plan, warnings, limits = infer_workflow_topology(workflow, {"jobs": rows, "total_count": len(rows)})
+        plan, warnings, limits = infer_workflow_topology(
+            workflow, {"jobs": rows, "total_count": len(rows)}, require_parallel_limits=require_parallel_limits,
+        )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
     if warnings:
