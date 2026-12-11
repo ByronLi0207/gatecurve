@@ -1,6 +1,8 @@
 """Exercise input edge cases through the GitLab import command."""
 
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -96,6 +98,117 @@ def test_import_gitlab_keeps_one_pipeline_with_an_unstarted_manual_job(tmp_path,
 
     assert status == 0, capsys.readouterr().err
     assert [job["id"] for job in json.loads(output.read_text(encoding="utf-8"))["jobs"]] == ["compile"]
+
+
+def test_import_gitlab_reads_job_status_from_a_reporting_csv(tmp_path, capsys):
+    status, output = _import(
+        tmp_path,
+        "Job Name,Stage,Started At,Finished At,Job Status\n"
+        f"build-index,build,{START},{FINISH},success\n"
+        "backfill,publish,,,manual\n",
+        "--target", "build-index",
+    )
+
+    assert status == 0, capsys.readouterr().err
+    assert json.loads(output.read_text(encoding="utf-8"))["jobs"] == [
+        {"id": "build-index", "duration_ms": 12000, "needs": [], "target": True},
+    ]
+
+
+def test_import_gitlab_rejects_mixed_pipeline_ids_from_a_reporting_csv(tmp_path, capsys):
+    status, output = _import(
+        tmp_path,
+        "Job Name,Stage,Started At,Finished At,Pipeline ID\n"
+        f"build-index,build,{START},{FINISH},8142\n"
+        f"route-schema,build,{START},{FINISH},8143\n",
+    )
+
+    assert status == 2
+    assert "line 3, column 'Pipeline ID': pipeline 8143 differs from pipeline 8142" in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_import_gitlab_reporting_headers_handle_bom_crlf_and_non_ascii_name(tmp_path, capsys):
+    status, output = _import(
+        tmp_path,
+        "Job Name,Stage,Started At,Finished At,Job Status,Pipeline ID\r\n"
+        f"build-r\u00e9seau,build,{START},{FINISH},success,0008142\r\n"
+        "backfill,deploy,,,skipped,8142\r\n",
+        "--target", "build-r\u00e9seau", encoding="utf-8-sig",
+    )
+
+    assert status == 0, capsys.readouterr().err
+    assert json.loads(output.read_text(encoding="utf-8"))["jobs"] == [
+        {"id": "build-rseau", "duration_ms": 12000, "needs": [], "target": True},
+    ]
+
+
+def test_import_gitlab_uses_exact_status_and_id_headers_even_with_conflicting_aliases(tmp_path, capsys):
+    status, output = _import(
+        tmp_path,
+        "name,stage,started_at,finished_at,status,Job Status,JOB_STATUS,pipeline_id,Pipeline ID\n"
+        f"compile,build,{START},{FINISH},success,skipped,manual,42,43\n"
+        "backfill,deploy,,,manual,success,running,,44\n",
+    )
+
+    assert status == 0, capsys.readouterr().err
+    assert [job["id"] for job in json.loads(output.read_text(encoding="utf-8"))["jobs"]] == ["compile"]
+
+
+@pytest.mark.parametrize(("source", "diagnostic"), [
+    (
+        "name,stage,started_at,finished_at,status,Job Status\n"
+        f"compile,build,{START},{FINISH},success,success\n"
+        "backfill,deploy,,,,skipped\n",
+        "line 3, column 'started_at': job 'backfill' has no timestamp",
+    ),
+    (
+        "name,stage,started_at,finished_at,Job Status,JOB_STATUS\n"
+        f"compile,build,{START},{FINISH},success,success\n",
+        "line 1, column 'JOB_STATUS': ambiguous GitLab fields for 'status'",
+    ),
+    (
+        "name,stage,started_at,finished_at,Job Status,Pipeline ID\n"
+        f"compile,build,{START},{FINISH},success,42\n"
+        "backfill,deploy,,,skipped,43\n",
+        "line 3, column 'Pipeline ID': pipeline 43 differs from pipeline 42",
+    ),
+    (
+        "name,stage,started_at,finished_at,Pipeline ID\n"
+        f'compile,build,{START},{FINISH},"1,234"\n',
+        "line 2, column 'Pipeline ID': invalid pipeline ID",
+    ),
+    (
+        "name,stage,started_at,finished_at,Pipeline ID\n"
+        f"compile,build,{START},{FINISH},\u0664\u0662\n",
+        "line 2, column 'Pipeline ID': invalid pipeline ID",
+    ),
+], ids=["blank-exact-status", "ambiguous-status-aliases", "mixed-skipped-pipeline",
+        "grouped-pipeline-id", "non-ascii-pipeline-id"])
+def test_import_gitlab_reporting_headers_reject_ambiguous_or_invalid_input(tmp_path, capsys, source, diagnostic):
+    status, output = _import(tmp_path, source)
+
+    assert status == 2
+    assert diagnostic in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_import_gitlab_rejects_long_malformed_pipeline_id_promptly(tmp_path):
+    source = tmp_path / "jobs.csv"
+    source.write_text(
+        "name,stage,started_at,finished_at,Pipeline ID\n"
+        f"compile,build,{START},{FINISH},{'7' * 100_000}x\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "workflow.json"
+    result = subprocess.run(
+        [sys.executable, "-m", "gatecurve", "import-gitlab", str(source), "--output", str(output)],
+        capture_output=True, text=True, timeout=15,
+    )
+
+    assert result.returncode == 2
+    assert "line 2, column 'Pipeline ID': invalid pipeline ID" in result.stderr
+    assert not output.exists()
 
 
 @pytest.mark.parametrize(("jobs", "location", "correction"), [

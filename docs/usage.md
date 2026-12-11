@@ -48,6 +48,22 @@ Beyond that the target jobs no longer matter: the pipeline stays at 612.5 s.
 
 Paste the Markdown into a pull request or ticket. A switch ratio is the speedup at which two job chains tie and a different chain starts to set the finish time. Ratios marked "about" are rounded. Add `--details` to print exact ratios. Open `out/report.html` to explore the result.
 
+For a UTF-8 spreadsheet export with semicolon-separated fields and decimal commas, use `--decimal-comma-csv`. A period groups thousands in this mode (`1.250,5` is 1,250.5 seconds). Quote dependency cells that contain semicolons, such as `"compile;audit"`.
+
+```sh
+cat > timings.csv <<'CSV'
+id;duration_s;needs;target
+compile;1.250,5;;true
+audit;800,125;;false
+sign;15,25;"compile;audit";false
+CSV
+gatecurve analyze timings.csv --decimal-comma-csv --finish-at sign --speedup 2 --format markdown
+```
+
+```text
+At 2x speedup: 815.375 s to `sign`, saving 450.375 s. Limited by: `audit` > `sign`
+```
+
 Use the optional `queue_s` column (or `Wait Time (s)`) to record how long each job waits after its prerequisites finish. A blank means zero. JSON uses `queue_ms`. The same wait applies at every speedup.
 
 ```sh
@@ -371,7 +387,7 @@ gatecurve compare-monthly examples/monthly-handoff/runs.jsonl \
   --scenario Cache 1.5 "Build container (amd64)" \
   --scenario Shards 1.25 "Integration (1/4)" "Integration (2/4)" "Integration (3/4)" "Integration (4/4)" \
   --cache examples/monthly-handoff/cache.csv --cache-job "Build container (amd64)" \
-  --output build/monthly-handoff/month.csv --format markdown
+  --include-timestamps --output build/monthly-handoff/month.csv --format markdown
 ```
 
 The Markdown starts with these lines.
@@ -385,6 +401,13 @@ Compared 6 attempts across 3 commits and 2 workflow groups. Job times span 2026-
 The four-slot group reports a Cache P90 of 230.333 seconds. The two-slot group reports a Shards P90 of 232 seconds. Each group shows its short commit SHAs, UTC job dates, observed and baseline P90, the P90 drop, and attempts with no saving. With `--cache`, it also shows the count and median savings for hits, misses, and unknowns. The file message is `Saved monthly comparison: build/monthly-handoff/month.csv`. It goes to standard error in Markdown mode. The default text summary prints the conclusion, then the file message.
 
 Paste the grouped Markdown summary into a ticket and attach the CSV. The CSV keeps the original commit SHA, run ID, attempt and link for each row. Import long IDs as text in Excel to keep all digits.
+
+Use `--include-timestamps` to chart attempts by date. It adds the UTC timestamp of the first job start and of the selected gate's finish to each CSV row. The first row of the example has these values:
+
+```csv
+First job start (UTC),Gate finish (UTC)
+2026-11-03T14:30:00Z,2026-11-03T14:34:13Z
+```
 
 ### Make a monthly report from saved exports
 

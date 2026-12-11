@@ -180,7 +180,7 @@ def _compare_monthly(arguments):
     )
     check_destinations([output], (*inputs, *result.inputs))
     summary = result.summary(markdown=markdown, selection=selection)
-    _write(output, result.csv_text())
+    _write(output, result.csv_text(include_timestamps=arguments.include_timestamps))
     saved = f"Saved monthly comparison: {output}"
     if markdown:
         print(summary, flush=True)
@@ -431,6 +431,9 @@ def _parser():
     analyze.add_argument(
         "--finish-at", metavar="JOB", action=_StoreOnce, help="model completion of this job and its prerequisites",
     )
+    analyze.add_argument(
+        "--decimal-comma-csv", action="store_true", help="read a semicolon-delimited timing CSV with decimal commas",
+    )
     analyze.add_argument("--details", action="store_true", help="show exact ratios and save a verifiable snapshot")
 
     compare = commands.add_parser("compare-runs", help="compare two speedups across CI run attempts")
@@ -453,6 +456,9 @@ def _parser():
     monthly.add_argument("--from-date", metavar="DATE", help="first run creation date in UTC")
     monthly.add_argument("--through-date", metavar="DATE", help="last run creation date in UTC")
     monthly.add_argument("--cache", type=Path, help="optional CSV of recorded cache hits by run ID, attempt, and job name")
+    monthly.add_argument(
+        "--include-timestamps", action="store_true", help="include the first job start and gate finish in the output CSV",
+    )
     _add_comparison_options(monthly)
 
     prepare = commands.add_parser("prepare-runs", help="prepare a job CSV and draft dependencies from local Actions exports")
@@ -629,8 +635,12 @@ def main(argv=None) -> int:
             workflow_path = arguments.workflow
             selected_columns = {}
             if workflow_path.suffix.casefold() == ".csv":
-                workflow = read_workflow_csv(workflow_path, selected_columns=selected_columns)
+                workflow = read_workflow_csv(
+                    workflow_path, selected_columns=selected_columns, decimal_comma=arguments.decimal_comma_csv,
+                )
             else:
+                if arguments.decimal_comma_csv:
+                    raise ValueError("--decimal-comma-csv requires a .csv timing file")
                 try:
                     workflow = parse_workflow(read_json(workflow_path))
                 except ValueError as exc:

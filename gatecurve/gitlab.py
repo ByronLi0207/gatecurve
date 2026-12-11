@@ -24,6 +24,7 @@ _ALIASES = {
     "status": (),
     "pipeline_id": (),
 }
+_CSV_ALIASES = {**_ALIASES, "status": ("job status", "job_status"), "pipeline_id": ("pipeline id",)}
 _OPTIONAL_FIELDS = {"created_at", "status", "pipeline_id"}
 _UNREPORTED_FIELDS = {"status", "pipeline_id"}
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
@@ -69,7 +70,8 @@ def _columns(fields, location, *, fold_headers=False):
     for index, field in enumerate(fields, 1):
         available[field.casefold() if fold_headers else field].append((index, field))
     selected = {}
-    for field, aliases in _ALIASES.items():
+    field_aliases = _CSV_ALIASES if fold_headers else _ALIASES
+    for field, aliases in field_aliases.items():
         matches = [field] if field in available else [alias for alias in aliases if alias in available]
         if len(matches) > 1:
             original = sorted(available[match][0] for match in matches)
@@ -141,8 +143,10 @@ def _pipeline_id(row, columns, location):
         pipeline_id = row[column]
         if type(pipeline_id) is int and pipeline_id > 0:
             return column, str(pipeline_id)
-        if isinstance(pipeline_id, str) and re.fullmatch(r"[0-9]*[1-9][0-9]*", pipeline_id):
-            return column, pipeline_id.lstrip("0")
+        if isinstance(pipeline_id, str):
+            pipeline_id = pipeline_id.lstrip("0")
+            if pipeline_id.isascii() and pipeline_id.isdecimal():
+                return column, pipeline_id
     else:
         return None, None
     raise _input_error(location, column, "invalid pipeline ID. Enter a positive integer from the export.")

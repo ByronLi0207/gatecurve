@@ -10,6 +10,94 @@ from gatecurve.cli import main
 HEADER = "id,duration_s,needs,target\n"
 
 
+def test_analyze_reads_a_decimal_comma_csv_without_resaving(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(
+        'id;duration_s;needs;target;Wait Time (s)\n'
+        'compile;1.250,5;;true;0,25\n'
+        'audit;800,125;;false;\n'
+        'sign;15,25;"compile;audit";false;\n',
+        encoding="utf-8",
+    )
+
+    assert main([
+        "analyze", str(path), "--decimal-comma-csv", "--finish-at", "sign", "--speedup", "2",
+        "--output-dir", str(tmp_path / "report"),
+    ]) == 0
+    captured = capsys.readouterr()
+    assert "Modeled time to sign: 1,266 s." in captured.out
+    assert "At 2x speedup: 815.375 s to sign, saving 450.625 s." in captured.out
+    assert "Queue time column: 'Wait Time (s)'." in captured.err
+
+
+def test_decimal_comma_csv_reads_bom_crlf_and_uses_the_exact_queue_column(tmp_path, capsys):
+    path = tmp_path / "timings.CSV"
+    path.write_bytes((
+        "id;duration_s;needs;target;Wait Time (s);queue_s;Notes\r\n"
+        'build;0,004;;true;1,234.50;;"Recheck \u2013 warm; cache"\r\n'
+        "scan;1.234,500;;false;ignored;0,125;verified\r\n"
+        'ship;2,005;"build;scan";false;ignored;;\r\n'
+    ).encode("utf-8-sig"))
+    output = tmp_path / "analysis"
+
+    assert main(["analyze", str(path), "--decimal-comma-csv", "--details", "--output-dir", str(output)]) == 0
+
+    captured = capsys.readouterr()
+    assert "Modeled pipeline time: 1,236.63 s" in captured.out
+    assert "Queue time column: 'queue_s'." in captured.err
+    pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
+    workflow = json.loads((output / pointer["generation"] / "workflow.json").read_text(encoding="utf-8"))
+    assert workflow == {"jobs": [
+        {"id": "build", "duration_ms": 4, "needs": [], "target": True},
+        {"id": "scan", "duration_ms": 1234500, "needs": [], "target": False, "queue_ms": 125},
+        {"id": "ship", "duration_ms": 2005, "needs": ["build", "scan"], "target": False},
+    ]}
+
+
+def test_decimal_comma_csv_accepts_one_record_at_the_duration_limit(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text("id;duration_s;needs;target\ncompile;1.000.000.000,0000;;true", encoding="utf-8")
+
+    assert main(["analyze", str(path), "--decimal-comma-csv", "--output-dir", str(tmp_path / "report")]) == 0
+
+    assert "Modeled pipeline time: 1,000,000,000 s" in capsys.readouterr().out
+
+
+def test_decimal_comma_csv_option_requires_csv_input(tmp_path, capsys):
+    path = tmp_path / "workflow.json"
+    path.write_text('{"jobs": [{"id": "compile", "duration_ms": 4000}]}', encoding="utf-8")
+    output = tmp_path / "report"
+
+    assert main(["analyze", str(path), "--decimal-comma-csv", "--output-dir", str(output)]) == 2
+    assert "--decimal-comma-csv requires a .csv timing file" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(("record", "column", "guidance"), [
+    ("compile;1,250.5;;true", "'duration_s'", "Use a decimal comma"),
+    ("compile;0,0007;;true", "'duration_s'", "Round to whole milliseconds, for example 0,001 seconds"),
+    ("compile;;;true", "'duration_s'", "missing duration. Enter nonnegative seconds, for example 1,250"),
+    ("compile;1.000.000.000,001;;true", "'duration_s'", "seconds must be between 0 and 1.000.000.000"),
+    ('compile;"1,25",;true', "unknown", "put semicolons immediately after closing quotes"),
+    ("compile;1,25;;true;extra", "5", "Quote values containing semicolons"),
+], ids=["mixed-locale", "submillisecond", "empty", "overflow", "wrong-separator", "excess-field"])
+def test_decimal_comma_csv_rejects_bad_rows_before_replacing_a_report(record, column, guidance, tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(f"id;duration_s;needs;target\n{record}\n", encoding="utf-8")
+    output = tmp_path / "analysis"
+    output.mkdir()
+    report = output / "report.html"
+    report.write_text("previous report", encoding="utf-8")
+
+    assert main(["analyze", str(path), "--decimal-comma-csv", "--output-dir", str(output)]) == 2
+
+    captured = capsys.readouterr()
+    assert f"line 2, column {column}" in captured.err
+    assert guidance in captured.err
+    assert captured.out == ""
+    assert report.read_text(encoding="utf-8") == "previous report"
+
+
 def test_analyze_reads_a_spreadsheet_export(tmp_path, capsys):
     path = tmp_path / "timings.CSV"
     path.write_bytes((

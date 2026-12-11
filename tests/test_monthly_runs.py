@@ -61,6 +61,70 @@ def _revisions_with_two_slot_value(tmp_path, value):
     return revisions
 
 
+def test_monthly_can_include_attempt_timestamps_for_charting(tmp_path):
+    output = tmp_path / "month.csv"
+    args = _arguments(EXAMPLE / "runs.jsonl", EXAMPLE / "revisions", output)
+    assert main(args) == 0
+    default_rows = _read_report(output)
+
+    assert main([*args, "--include-timestamps"]) == 0
+    timed_rows = _read_report(output)
+    assert timed_rows[0]["First job start (UTC)"] == "2026-11-03T14:30:00Z"
+    assert timed_rows[0]["Gate finish (UTC)"] == "2026-11-03T14:34:13Z"
+    shared_columns = [{key: row[key] for key in default_rows[0]} for row in timed_rows]
+    assert shared_columns == default_rows
+
+
+def test_monthly_timestamps_keep_fractional_utc_across_local_midnight(tmp_path):
+    first = _read_runs(EXAMPLE / "runs.jsonl")[0]
+    origin = datetime(2026, 11, 3, 14, 30, tzinfo=timezone.utc)
+    local = timezone(timedelta(hours=14))
+    local_start = datetime(2026, 12, 11, 0, 0, 2, 125000, tzinfo=local)
+    for job in first["jobs"]:
+        for field in ("startedAt", "completedAt"):
+            original = datetime.fromisoformat(job[field].replace("Z", "+00:00"))
+            job[field] = (local_start + (original - origin)).isoformat(timespec="milliseconds")
+    first["jobs"].append({
+        "databaseId": 9, "name": "Runner accounting", "conclusion": "success",
+        "startedAt": "2026-12-11T00:00:00.125+14:00", "completedAt": "2026-12-11T00:05:00.125+14:00",
+    })
+    revisions = copytree(EXAMPLE / "revisions", tmp_path / "revisions")
+    workflow = revisions / first["headSha"] / "release.yml"
+    text = workflow.read_text(encoding="utf-8")
+    text += (
+        "  accounting:\n"
+        "    name: Runner accounting\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        '      - run: echo "Record usage"\n'
+    )
+    workflow.write_bytes(text.replace("\n", "\r\n").encode("utf-8-sig"))
+    source = tmp_path / "runs.jsonl"
+    source.write_bytes((json.dumps(first) + "\r\n").encode("utf-8-sig"))
+    output = tmp_path / "month.csv"
+
+    assert main([*_arguments(source, revisions, output), "--include-timestamps"]) == 0
+    row, = _read_report(output)
+    assert row["First job start (UTC)"] == "2026-12-10T10:00:00.125000Z"
+    assert row["Gate finish (UTC)"] == "2026-12-10T10:04:15.125000Z"
+    assert row[OBSERVED] == "255"
+
+
+@pytest.mark.parametrize("completion", [None, "9999-12-31T23:59:59-14:00"], ids=["missing", "utc-overflow"])
+def test_monthly_invalid_gate_timestamp_preserves_existing_csv(completion, tmp_path, capsys):
+    run = _read_runs(EXAMPLE / "runs.jsonl")[0]
+    gate = next(job for job in run["jobs"] if job["name"] == GATE)
+    gate["completedAt"] = completion
+    source = tmp_path / "runs.jsonl"
+    source.write_text(json.dumps(run), encoding="utf-8")
+    output = tmp_path / "month.csv"
+    output.write_bytes(b"Previously checked report\r\n")
+
+    assert main([*_arguments(source, EXAMPLE / "revisions", output), "--include-timestamps"]) == 2
+    assert "column 'jobs[10].completedAt'" in capsys.readouterr().err
+    assert output.read_bytes() == b"Previously checked report\r\n"
+
+
 def test_monthly_example_keeps_original_attempts_and_both_workflow_groups(tmp_path, capsys):
     output = tmp_path / "month.csv"
     revisions = EXAMPLE / "revisions"

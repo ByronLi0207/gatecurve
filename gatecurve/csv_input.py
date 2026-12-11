@@ -12,6 +12,7 @@ _COLUMNS = ("id", "duration_s", "needs", "target")
 _QUEUE_ALIASES = ("wait_s", "queue_seconds", "wait_seconds", "queue time (s)", "wait time (s)")
 _NON_UTF8 = re.compile(r"[\udc80-\udcff]")
 _SECONDS = re.compile(r"([+-]?)([0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+)(?:\.([0-9]+))?")
+_DECIMAL_COMMA = str.maketrans(",.", ".,")
 _TARGET = {"true": True, "false": False, "1": True, "0": False}
 
 
@@ -20,8 +21,8 @@ def _error(path, line, column, message):
     return ValueError(f"{path}: line {line}, column {label}: {message}")
 
 
-def _rows(stream, path):
-    reader = csv.reader(stream, strict=True, skipinitialspace=True)
+def _rows(stream, path, *, delimiter=","):
+    reader = csv.reader(stream, delimiter=delimiter, strict=True, skipinitialspace=True)
     while True:
         line = reader.line_num + 1
         try:
@@ -29,9 +30,10 @@ def _rows(stream, path):
         except StopIteration:
             return
         except csv.Error as exc:
+            separators = "semicolons" if delimiter == ";" else "commas"
             raise _error(
                 path, line, None,
-                f"malformed CSV record ({exc}). Close quoted fields and put commas immediately after closing quotes.",
+                f"malformed CSV record ({exc}). Close quoted fields and put {separators} immediately after closing quotes.",
             ) from exc
         cells = [cell.strip() for cell in cells]
         if cells and cells != [""]:
@@ -62,11 +64,17 @@ def _export_rows(path, rows, header, *, unnamed_tail=0):
         yield line, dict(zip(header, cells))
 
 
-def _milliseconds(seconds, *, quantity="duration"):
+def _milliseconds(seconds, *, quantity="duration", decimal_comma=False):
     if not seconds:
-        raise ValueError(f"missing {quantity}. Enter nonnegative seconds, for example 1.250.")
-    match = _SECONDS.fullmatch(seconds)
+        example = "1,250" if decimal_comma else "1.250"
+        raise ValueError(f"missing {quantity}. Enter nonnegative seconds, for example {example}.")
+    match = _SECONDS.fullmatch(seconds.translate(_DECIMAL_COMMA) if decimal_comma else seconds)
     if match is None:
+        if decimal_comma:
+            raise ValueError(
+                f"invalid {quantity} {seconds!r}. Use a decimal comma and optional periods in groups of three "
+                "for thousands, for example 1.250,5."
+            )
         if "," in seconds:
             raise ValueError(
                 f"invalid {quantity} {seconds!r}. Use a decimal point for decimals. "
@@ -80,10 +88,14 @@ def _milliseconds(seconds, *, quantity="duration"):
     whole = whole.replace(",", "").lstrip("0")
     fraction = (fraction or "").rstrip("0")
     if len(fraction) > 3:
-        raise ValueError("Round to whole milliseconds, for example 0.001 seconds.")
+        example = "0,001" if decimal_comma else "0.001"
+        raise ValueError(f"Round to whole milliseconds, for example {example} seconds.")
     # Check length before converting an out-of-range integer.
     max_seconds = _MAX_DURATION_MS // 1000
-    limit = f"seconds must be between 0 and {max_seconds:,}"
+    displayed_max = f"{max_seconds:,}"
+    if decimal_comma:
+        displayed_max = displayed_max.translate(_DECIMAL_COMMA)
+    limit = f"seconds must be between 0 and {displayed_max}"
     if len(whole) > len(str(max_seconds)):
         raise ValueError(limit)
     milliseconds = int(whole or "0") * 1000 + int(fraction.ljust(3, "0"))
@@ -94,11 +106,13 @@ def _milliseconds(seconds, *, quantity="duration"):
     return milliseconds
 
 
-def read_workflow_csv(path: Path, *, selected_columns: Optional[dict[str, str]] = None) -> Workflow:
+def read_workflow_csv(
+    path: Path, *, selected_columns: Optional[dict[str, str]] = None, decimal_comma: bool = False,
+) -> Workflow:
     """Read job timings and optionally identify the header used for fixed wait time."""
     # Preserve invalid bytes until the CSV parser has located their fields.
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
-        rows = _rows(stream, path)
+        rows = _rows(stream, path, delimiter=";" if decimal_comma else ",")
         header_line, original_header = next(rows, (1, []))
         _check_encoding(path, header_line, original_header)
         header = [cell.casefold() for cell in original_header]
@@ -143,7 +157,8 @@ def read_workflow_csv(path: Path, *, selected_columns: Optional[dict[str, str]] 
                     raise _error(path, line, queue_header, "missing field. Include an empty field for zero wait.")
                 raise _error(path, line, missing, "missing field. Include a field for each header.")
             if len(cells) > len(header):
-                raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
+                separators = "semicolons" if decimal_comma else "commas"
+                raise _error(path, line, len(header) + 1, f"unexpected field. Quote values containing {separators}.")
             row = dict(zip(header, cells))
             job_id = row["id"]
             if not _JOB_ID.fullmatch(job_id):
@@ -151,13 +166,13 @@ def read_workflow_csv(path: Path, *, selected_columns: Optional[dict[str, str]] 
             if job_id in lines_by_id:
                 raise _error(path, line, "id", f"duplicate job ID {job_id!r} (first on line {lines_by_id[job_id]})")
             try:
-                duration_ms = _milliseconds(row["duration_s"])
+                duration_ms = _milliseconds(row["duration_s"], decimal_comma=decimal_comma)
             except ValueError as exc:
                 raise _error(path, line, "duration_s", str(exc)) from exc
             queue_ms = 0
             if row.get(queue_column):
                 try:
-                    queue_ms = _milliseconds(row[queue_column], quantity="queue time")
+                    queue_ms = _milliseconds(row[queue_column], quantity="queue time", decimal_comma=decimal_comma)
                 except ValueError as exc:
                     raise _error(path, line, queue_header, str(exc)) from exc
             needs = tuple(need.strip() for need in row["needs"].split(";")) if row["needs"] else ()

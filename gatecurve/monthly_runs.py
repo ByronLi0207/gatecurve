@@ -46,7 +46,7 @@ class MonthlyComparison:
     inputs: tuple[Path, ...]
     cache_path: Optional[Path]
 
-    def csv_text(self):
+    def csv_text(self, *, include_timestamps=False):
         runs = [run for group in self.groups for run in group.runs]
         include_urls = any(run.run_url for run in runs)
         include_cache = any(run.cache_hit in {"Yes", "No"} for run in runs)
@@ -58,6 +58,8 @@ class MonthlyComparison:
             columns.append("Run URL")
         if include_cache:
             columns.append("Cache hit")
+        if include_timestamps:
+            columns.extend(("First job start (UTC)", "Gate finish (UTC)"))
         columns.extend(("Observed gate time (s)", "Modeled baseline (s)"))
         for scenario in self.scenarios:
             columns.extend((f"Scenario {scenario.name} gate time (s)", f"Scenario {scenario.name} saving (s)"))
@@ -70,6 +72,8 @@ class MonthlyComparison:
                     row.append(run.run_url)
                 if include_cache:
                     row.append(run.cache_hit)
+                if include_timestamps:
+                    row.extend((_utc(run.first_start), _utc(run.gate_finish)))
                 row.extend((_seconds_cell(run.observed), _seconds_cell(run.baseline)))
                 for projected in run.projected:
                     row.extend((_seconds_cell(projected), _seconds_cell(run.baseline - projected)))

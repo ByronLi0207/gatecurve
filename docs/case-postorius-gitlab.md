@@ -37,6 +37,26 @@ present, its nonempty IDs must agree. Pass exact export names to
 `--target`. The workflow converts names such as `test-django52: [311]` into
 job IDs such as `test-django52:311`.
 
+For reporting CSVs, `Job Status` or `job_status` can supply `status`, and
+`Pipeline ID` can supply `pipeline_id` when the corresponding exact header is
+absent. Rows marked `manual` or `skipped` with both timestamps empty are left
+out of the model. Their nonempty pipeline IDs still have to match.
+
+```sh
+cat > transit.csv <<'CSV'
+Job Name,Stage,Started At,Finished At,Job Status,Pipeline ID
+build-index,build,2026-12-10T08:00:25Z,2026-12-10T08:01:25Z,success,8142
+route-schema,build,2026-12-10T08:00:22Z,2026-12-10T08:01:00Z,success,8142
+backfill,publish,,,manual,8142
+CSV
+gatecurve import-gitlab transit.csv --target build-index --output transit.json
+```
+
+```text
+Imported 2 GitLab jobs to transit.json using stages build.
+Fields used: Job Name, Stage, Started At, Finished At.
+```
+
 ## Analyze the pipeline
 
 ```sh
