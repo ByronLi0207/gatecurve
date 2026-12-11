@@ -144,11 +144,40 @@ Use these columns in your job export.
 | `run_id`, `run_attempt` | The positive integer identifiers from the export. Keep one row per job in each attempt. |
 | `job_name` | The exact name used in the JSON map. Each attempt must contain every job in the map. |
 | `started_at_utc`, `completed_at_utc` | Prefer ISO timestamps like `2026-12-01T14:30:00Z`. Times without an offset are UTC. Slash dates with the year last are read month first. The command warns if both date orders are possible. |
-| `wall_seconds` | Recorded runtime in seconds, exact to the millisecond. `Wall Time (s)` also works. Use a decimal point and quote grouped numbers such as `"1,250"`. Restore missing runtimes or omit the whole attempt. |
+| `wall_seconds` | Recorded runtime in seconds, exact to the millisecond. `Wall Time (s)` works when `wall_seconds` is absent. Use a decimal point and quote grouped numbers such as `"1,250"`. Restore missing runtimes or omit the whole attempt. |
 | `cache_hit`, `workflow_name`, `conclusion` | Optional. With `--cache-job`, include `cache_hit` and enter `true`, `false`, or a blank for that job. If you include `conclusion`, use `success` for every row. |
 | `run_url` | Optional. Use the link to the exact run attempt. Leave this field blank on jobs without a link. Conflicting links leave the attempt without a URL. |
 
 For day-first Excel dates, format both UTC timestamp columns as `yyyy-mm-dd hh:mm:ss` before saving as CSV UTF-8. Header case and spaces can vary. Extra named columns, blank lines, and entirely empty trailing columns are allowed.
+
+For example, a mobile release review row with `wall_seconds` of `228` and `Wall Time (s)` of `253` models Android compilation at 228 seconds.
+
+For an export with no runtime column, use `--runtime-from-timestamps` when the job start and completion measure runtime in whole milliseconds. A runtime column still takes priority with this option.
+
+Run this from the checkout root to try a timestamp-only version of the sample export.
+
+```sh
+python - <<'PY'
+import csv
+
+with open("examples/weekly-ci-jobs.csv", encoding="utf-8-sig", newline="") as source:
+    with open("timestamps.csv", "w", encoding="utf-8", newline="") as output:
+        reader = csv.DictReader(source)
+        columns = [name for name in reader.fieldnames if name != "wall_seconds"]
+        writer = csv.DictWriter(output, columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(reader)
+PY
+gatecurve compare-runs timestamps.csv --runtime-from-timestamps \
+  --needs examples/weekly-release-needs.json --finish-at release-gate \
+  --scenario Cache 1.5 image-amd64 \
+  --scenario Shards 1.25 integration-01 integration-02 integration-03 integration-04 \
+  --cache-job image-amd64 --output weekly.csv --format markdown
+```
+
+```text
+Lower modeled P90 for release-gate: Cache at 947 s (down 360 s from 1,307 s).
+```
 
 List each job in the JSON map with an array of its prerequisite names. Use `[]` for a job with no prerequisites. Both scenarios use this same map. Each `--scenario` takes a name, a speedup of at least 1, and one or more job names. Quote names with spaces.
 

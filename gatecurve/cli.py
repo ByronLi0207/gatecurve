@@ -120,7 +120,7 @@ def _compare_runs(arguments):
     limits = limits or definition[1]
     ambiguous_dates = []
     runs = compare_runs(*inputs, gate, scenarios, cache_job, parallel_limits=limits, definition=definition,
-                        ambiguous_dates=ambiguous_dates)
+                        ambiguous_dates=ambiguous_dates, runtime_from_timestamps=arguments.runtime_from_timestamps)
     markdown = arguments.format == "markdown"
     date_note = ""
     if ambiguous_dates:
@@ -436,6 +436,8 @@ def _parser():
     compare = commands.add_parser("compare-runs", help="compare two speedups across CI run attempts")
     compare.add_argument("jobs", type=Path, help="CSV export with one row per job in each attempt")
     compare.add_argument("--needs", type=Path, required=True, help="JSON dependencies and any saved matrix limits")
+    compare.add_argument("--runtime-from-timestamps", action="store_true",
+                         help="use completion minus start as runtime when the CSV has no runtime column")
     _add_comparison_options(compare)
 
     monthly = commands.add_parser("compare-monthly", help="compare speedups across commits with matching workflow settings")

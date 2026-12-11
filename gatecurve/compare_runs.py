@@ -10,15 +10,15 @@ from io import StringIO
 from statistics import median
 
 from . import __version__
-from .core import Job, Workflow, _DependencyCycle, _scalar_makespan
+from .core import Job, Workflow, _DependencyCycle, _MAX_DURATION_MS, _scalar_makespan
 from .csv_input import _check_encoding, _error, _export_rows, _milliseconds, _rows
 from .formats import read_json
 from .report import format_seconds
 from .run_schedule import gate_time
 
 
-_HEADERS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc", "wall_seconds")
-_HEADER_ALIASES = {"wall_time_(s)": "wall_seconds"}
+_HEADERS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc")
+_WALL_TIME_ALIAS = "wall_time_(s)"
 _CSV_COLUMNS = (
     "Run ID", "Run attempt", "Run URL", "Workflow name", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
     "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
@@ -161,7 +161,7 @@ def _timestamp(path, line, column, text, *, ambiguous_dates=None):
                  "Convert day-first spreadsheet dates (DD/MM/YYYY) to ISO before exporting.")
 
 
-def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None):
+def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None, runtime_from_timestamps=False):
     attempts = {}
     first_lines = {}
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
@@ -173,7 +173,6 @@ def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None):
         while header and not header[-1]:
             header.pop()
         unnamed_tail = field_count - len(header)
-        header = [_HEADER_ALIASES.get(column, column) for column in header]
         columns = set()
         for index, column in enumerate(header, 1):
             if not column:
@@ -181,13 +180,21 @@ def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None):
             if column in columns:
                 raise _error(path, header_line, index, f"duplicate header. Keep one {column!r} column.")
             columns.add(column)
-        required = (*_HEADERS, "cache_hit") if cache_job is not None else _HEADERS
+        if "wall_seconds" not in columns and _WALL_TIME_ALIAS in columns:
+            header[header.index(_WALL_TIME_ALIAS)] = "wall_seconds"
+            columns.add("wall_seconds")
+        derive_runtime = runtime_from_timestamps and "wall_seconds" not in columns
+        required = _HEADERS if derive_runtime else (*_HEADERS, "wall_seconds")
+        if cache_job is not None:
+            required = (*required, "cache_hit")
         for column in required:
             if column not in columns:
+                hint = (" Use --runtime-from-timestamps if start and completion measure job runtime."
+                        if column == "wall_seconds" else "")
                 raise _error(
                     path, header_line, column,
                     f"missing required header. Add or rename a column to {column!r}. "
-                    f"Expected required headers are {', '.join(required)}.",
+                    f"Expected required headers are {', '.join(required)}.{hint}",
                 )
 
         for line, row in _export_rows(path, rows, header, unnamed_tail=unnamed_tail):
@@ -207,22 +214,28 @@ def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None):
             workflow_name = row.get("workflow_name", "")
             if attempt and workflow_name != next(iter(attempt.values())).workflow_name:
                 raise _error(path, line, "workflow_name", "use the same workflow name across this attempt")
-            runtime = row["wall_seconds"]
-            if not runtime:
-                raise _error(
-                    path, line, "wall_seconds",
-                    "missing duration. Enter the recorded runtime in seconds. "
-                    "Use completed_at_utc minus started_at_utc if those timestamps measure runtime, "
-                    "or remove the whole attempt if runtime is unavailable.",
-                )
-            try:
-                duration = _milliseconds(runtime)
-            except ValueError as exc:
-                raise _error(path, line, "wall_seconds", str(exc)) from exc
+            if not derive_runtime:
+                runtime = row["wall_seconds"]
+                if not runtime:
+                    raise _error(
+                        path, line, "wall_seconds",
+                        "missing duration. Enter the recorded runtime in seconds. "
+                        "Use completed_at_utc minus started_at_utc if those timestamps measure runtime, "
+                        "or remove the whole attempt if runtime is unavailable.",
+                    )
+                try:
+                    duration = _milliseconds(runtime)
+                except ValueError as exc:
+                    raise _error(path, line, "wall_seconds", str(exc)) from exc
             start = _timestamp(path, line, "started_at_utc", row["started_at_utc"], ambiguous_dates=ambiguous_dates)
             finish = _timestamp(path, line, "completed_at_utc", row["completed_at_utc"], ambiguous_dates=ambiguous_dates)
             if finish < start:
                 raise _error(path, line, "completed_at_utc", "enter a completion at or after this job's start")
+            if derive_runtime:
+                duration, remainder = divmod(finish - start, timedelta(milliseconds=1))
+                if remainder or duration > _MAX_DURATION_MS:
+                    raise _error(path, line, "completed_at_utc", "use timestamps that give a runtime in whole "
+                                 f"milliseconds, up to {_MAX_DURATION_MS // 1000:,} seconds.")
             cache_hit = ""
             if name == cache_job:
                 flag = row["cache_hit"].casefold()
@@ -242,12 +255,12 @@ def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None):
 
 
 def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limits=None, definition=None,
-                 ambiguous_dates=None):
+                 ambiguous_dates=None, runtime_from_timestamps=False):
     needs, inferred_limits = read_needs(needs_path) if definition is None else definition
     if parallel_limits is None:
         parallel_limits = inferred_limits
     return _compare_attempts(None, needs_path, needs, gate, scenarios, cache_job, parallel_limits, csv_path=path,
-                             ambiguous_dates=ambiguous_dates)
+                             ambiguous_dates=ambiguous_dates, runtime_from_timestamps=runtime_from_timestamps)
 
 
 def compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, *, parallel_limits=()):
@@ -255,7 +268,7 @@ def compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, *,
 
 
 def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, parallel_limits, *, csv_path=None,
-                      ambiguous_dates=None):
+                      ambiguous_dates=None, runtime_from_timestamps=False):
     job_ids, names, topology, gate_jobs = _topology(needs_path, needs, gate)
     pools = _parallel_pools(needs_path, job_ids, parallel_limits)
     limits = [limit for limit, _ in parallel_limits]
@@ -266,7 +279,8 @@ def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, p
     if cache_job is not None and cache_job not in job_ids:
         raise ValueError(f"{needs_path}: cache job {cache_job!r} is missing. Use an exact job name for --cache-job.")
     if csv_path is not None:
-        attempts = _read_attempts(csv_path, job_ids, cache_job, ambiguous_dates=ambiguous_dates)
+        attempts = _read_attempts(csv_path, job_ids, cache_job, ambiguous_dates=ambiguous_dates,
+                                  runtime_from_timestamps=runtime_from_timestamps)
     targets = [set(scenario.targets) for scenario in scenarios]
     runs = []
     for key, timings in attempts.items():
