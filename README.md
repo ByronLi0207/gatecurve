@@ -55,8 +55,8 @@ Run the full comparison and offline replay from the root of a clone.
 | --- | --- |
 | [Try the demo](docs/usage.md#try-the-built-in-example) | `gatecurve demo` |
 | [Analyze timings](docs/usage.md#analyze-a-timing-spreadsheet) ([CSV](examples/release-workflow.csv)) | `gatecurve analyze release-workflow.csv --format markdown --output-dir out` |
-| [Compare release runs](docs/usage.md#compare-speedups-across-release-runs) | `gatecurve compare-runs --help` |
-| [Replay the Black run](examples/real-actions/README.md#reproduce-offline) | `gatecurve import-actions --help` |
+| [Compare release runs](docs/usage.md#compare-speedups-across-release-runs) | `gatecurve compare-runs examples/weekly-ci-jobs.csv --needs examples/weekly-release-needs.json --finish-at release-gate --scenario Cache 1.5 image-amd64 --scenario Shards 1.25 integration-01 integration-02 integration-03 integration-04 --cache-job image-amd64 --output weekly.csv --format markdown` |
+| [Replay the Black run](examples/real-actions/README.md#reproduce-offline) | `gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json --output build/black-input/workflow.json --provenance-output build/black-input/provenance.json && gatecurve analyze build/black-input/workflow.json --output-dir build/black --provenance build/black-input/provenance.json --title "Black CI on Windows ARM"` |
 
 See the [usage guide](docs/usage.md) for full commands and sample output.
 

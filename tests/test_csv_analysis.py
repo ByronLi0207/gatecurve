@@ -28,18 +28,38 @@ def run(*args):
     )
 
 
-def test_readme_timing_command_runs_with_linked_input(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(("task", "summary", "outputs"), [
+    ("Try the demo", "Modeled pipeline time: 350 s.", ("build/demo/report.html",)),
+    ("Analyze timings", "Modeled pipeline time: 1,415.5 s.", ("out/report.html",)),
+    (
+        "Compare release runs",
+        "Lower modeled P90 for release-gate: Cache at 947 s",
+        ("weekly.csv",),
+    ),
+    (
+        "Replay the Black run",
+        "Modeled pipeline time: 291 s.",
+        ("build/black-input/workflow.json", "build/black-input/provenance.json", "build/black/report.html"),
+    ),
+])
+def test_readme_more_commands_run(task, summary, outputs, tmp_path, monkeypatch, capsys):
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    row = next(line for line in readme.splitlines() if "`gatecurve analyze release-workflow.csv " in line)
-    source = re.search(r"\]\(([^)]+\.csv)\)", row)
-    assert source is not None, "Link the input CSV in the same row as the command."
-    shutil.copyfile(ROOT / source[1], tmp_path / "release-workflow.csv")
+    row = next(line for line in readme.splitlines() if line.startswith(f"| [{task}]("))
+    if task == "Analyze timings":
+        source = re.search(r"\]\(([^)]+\.csv)\)", row)
+        assert source is not None, "Link the input CSV in the same row as the command."
+        shutil.copyfile(ROOT / source[1], tmp_path / "release-workflow.csv")
+    elif task in {"Compare release runs", "Replay the Black run"}:
+        shutil.copytree(ROOT / "examples", tmp_path / "examples")
 
     monkeypatch.chdir(tmp_path)
-    command = shlex.split(row.split("`")[1])
-    assert main(command[1:]) == 0
-    assert capsys.readouterr().out.startswith("Modeled pipeline time: 1,415.5 s.")
-    assert (tmp_path / "out" / "report.html").is_file()
+    for step in row.split("`")[1].split(" && "):
+        command, *args = shlex.split(step)
+        assert command == "gatecurve"
+        assert main(args) == 0
+    assert summary in capsys.readouterr().out
+    for output in outputs:
+        assert (tmp_path / output).is_file()
 
 
 def test_release_csv_markdown_matches_exhaustive_path_envelope(tmp_path):
