@@ -18,6 +18,7 @@ from .run_schedule import gate_time
 
 
 _HEADERS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc", "wall_seconds")
+_HEADER_ALIASES = {"wall_time_(s)": "wall_seconds"}
 _CSV_COLUMNS = (
     "Run ID", "Run attempt", "Run URL", "Workflow name", "Gate job", "First job start (UTC)", "Gate finish (UTC)",
     "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
@@ -136,7 +137,7 @@ def _parallel_pools(path, job_ids, limits):
     return pools
 
 
-def _timestamp(path, line, column, text):
+def _timestamp(path, line, column, text, *, ambiguous_dates=None):
     value = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
     # Python 3.9 expects ISO fractional seconds with exactly 3 or 6 digits.
     value = re.sub(r"(?<=\d\d:\d\d:\d\d)\.(\d{1,6})(?!\d)", lambda match: "." + match[1].ljust(6, "0"), value)
@@ -148,13 +149,19 @@ def _timestamp(path, line, column, text):
             pass
     for pattern in _EXCEL_DATES:
         try:
-            return datetime.strptime(text, pattern).replace(tzinfo=timezone.utc)
+            date = datetime.strptime(text, pattern).replace(tzinfo=timezone.utc)
         except ValueError:
-            pass
-    raise _error(path, line, column, "use an ISO timestamp like 2026-12-01T14:30:00Z or a UTC date and time like 12/01/2026 14:30:00")
+            continue
+        if (ambiguous_dates is not None and not ambiguous_dates and pattern.startswith("%m")
+                and date.day <= 12 and date.day != date.month):
+            ambiguous_dates.append((line, column))
+        return date
+    raise _error(path, line, column,
+                 "use an ISO timestamp like 2026-12-01T14:30:00Z or a month-first UTC date and time (MM/DD/YYYY HH:MM:SS). "
+                 "Convert day-first spreadsheet dates (DD/MM/YYYY) to ISO before exporting.")
 
 
-def _read_attempts(path, job_ids, cache_job):
+def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None):
     attempts = {}
     first_lines = {}
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
@@ -162,15 +169,28 @@ def _read_attempts(path, job_ids, cache_job):
         header_line, header = next(rows, (1, []))
         _check_encoding(path, header_line, header)
         header = ["_".join(cell.casefold().split()) for cell in header]
-        for index, column in enumerate(header):
-            if not column or column in header[:index]:
-                raise _error(path, header_line, index + 1, "give each column a unique, nonempty header")
+        field_count = len(header)
+        while header and not header[-1]:
+            header.pop()
+        unnamed_tail = field_count - len(header)
+        header = [_HEADER_ALIASES.get(column, column) for column in header]
+        columns = set()
+        for index, column in enumerate(header, 1):
+            if not column:
+                raise _error(path, header_line, index, "add a header name or delete this column")
+            if column in columns:
+                raise _error(path, header_line, index, f"duplicate header. Keep one {column!r} column.")
+            columns.add(column)
         required = (*_HEADERS, "cache_hit") if cache_job is not None else _HEADERS
         for column in required:
-            if column not in header:
-                raise _error(path, header_line, column, f"missing required header. Add {column} to the export.")
+            if column not in columns:
+                raise _error(
+                    path, header_line, column,
+                    f"missing required header. Add or rename a column to {column!r}. "
+                    f"Expected required headers are {', '.join(required)}.",
+                )
 
-        for line, row in _export_rows(path, rows, header):
+        for line, row in _export_rows(path, rows, header, unnamed_tail=unnamed_tail):
             key = (row["run_id"], row["run_attempt"])
             for column, value in zip(("run_id", "run_attempt"), key):
                 if _POSITIVE_INTEGER.fullmatch(value) is None:
@@ -187,12 +207,20 @@ def _read_attempts(path, job_ids, cache_job):
             workflow_name = row.get("workflow_name", "")
             if attempt and workflow_name != next(iter(attempt.values())).workflow_name:
                 raise _error(path, line, "workflow_name", "use the same workflow name across this attempt")
+            runtime = row["wall_seconds"]
+            if not runtime:
+                raise _error(
+                    path, line, "wall_seconds",
+                    "missing duration. Enter the recorded runtime in seconds. "
+                    "Use completed_at_utc minus started_at_utc if those timestamps measure runtime, "
+                    "or remove the whole attempt if runtime is unavailable.",
+                )
             try:
-                duration = _milliseconds(row["wall_seconds"])
+                duration = _milliseconds(runtime)
             except ValueError as exc:
                 raise _error(path, line, "wall_seconds", str(exc)) from exc
-            start = _timestamp(path, line, "started_at_utc", row["started_at_utc"])
-            finish = _timestamp(path, line, "completed_at_utc", row["completed_at_utc"])
+            start = _timestamp(path, line, "started_at_utc", row["started_at_utc"], ambiguous_dates=ambiguous_dates)
+            finish = _timestamp(path, line, "completed_at_utc", row["completed_at_utc"], ambiguous_dates=ambiguous_dates)
             if finish < start:
                 raise _error(path, line, "completed_at_utc", "enter a completion at or after this job's start")
             cache_hit = ""
@@ -213,18 +241,21 @@ def _read_attempts(path, job_ids, cache_job):
     return attempts
 
 
-def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limits=None, definition=None):
+def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limits=None, definition=None,
+                 ambiguous_dates=None):
     needs, inferred_limits = read_needs(needs_path) if definition is None else definition
     if parallel_limits is None:
         parallel_limits = inferred_limits
-    return _compare_attempts(None, needs_path, needs, gate, scenarios, cache_job, parallel_limits, csv_path=path)
+    return _compare_attempts(None, needs_path, needs, gate, scenarios, cache_job, parallel_limits, csv_path=path,
+                             ambiguous_dates=ambiguous_dates)
 
 
 def compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, *, parallel_limits=()):
     return _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, parallel_limits)
 
 
-def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, parallel_limits, *, csv_path=None):
+def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, parallel_limits, *, csv_path=None,
+                      ambiguous_dates=None):
     job_ids, names, topology, gate_jobs = _topology(needs_path, needs, gate)
     pools = _parallel_pools(needs_path, job_ids, parallel_limits)
     limits = [limit for limit, _ in parallel_limits]
@@ -235,7 +266,7 @@ def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, p
     if cache_job is not None and cache_job not in job_ids:
         raise ValueError(f"{needs_path}: cache job {cache_job!r} is missing. Use an exact job name for --cache-job.")
     if csv_path is not None:
-        attempts = _read_attempts(csv_path, job_ids, cache_job)
+        attempts = _read_attempts(csv_path, job_ids, cache_job, ambiguous_dates=ambiguous_dates)
     targets = [set(scenario.targets) for scenario in scenarios]
     runs = []
     for key, timings in attempts.items():
@@ -328,7 +359,7 @@ def _p90(values):
     return sorted(values)[(9 * len(values) + 9) // 10 - 1]
 
 
-def summary(runs, gate, scenarios, cache_job, *, markdown, parallel_limits=(), inputs=()):
+def summary(runs, gate, scenarios, cache_job, *, markdown, parallel_limits=(), inputs=(), date_note=""):
     def label(text):
         single_line = " ".join(text.splitlines())
         return escape(single_line) if markdown else single_line
@@ -363,8 +394,10 @@ def summary(runs, gate, scenarios, cache_job, *, markdown, parallel_limits=(), i
     if not markdown and not parallel_limits:
         return f"{conclusion}\n{scope}"
 
-    lines = [conclusion, "", scope, "",
-             "Observed gate time runs from the first job start to the gate finish. It includes intervening waits."]
+    lines = [conclusion, "", scope, ""]
+    if date_note:
+        lines.extend((f"> {date_note}", ""))
+    lines.append("Observed gate time runs from the first job start to the gate finish. It includes intervening waits.")
     if parallel_limits:
         source_names = ", ".join(label(path.name) for path in inputs)
         lines.extend((

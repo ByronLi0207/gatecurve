@@ -16,7 +16,7 @@ def _comparison(tmp_path, needs, runs):
     graph = tmp_path / "release-needs.json"
     output = tmp_path / "release.csv"
     graph.write_text(json.dumps(needs), encoding="utf-8")
-    start = datetime(2026, 11, 1, 10, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 13, 10, tzinfo=timezone.utc)
     with source.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow([

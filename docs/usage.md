@@ -75,7 +75,7 @@ Target jobs: `build-release`
 
 ## Compare speedups across release runs
 
-Run from the checkout root. The [sample job export](../examples/weekly-ci-jobs.csv) and [dependency map](../examples/weekly-release-needs.json) are synthetic. The export has 132 job rows from 12 successful attempts of the same workflow.
+Use your own CSV and dependency JSON from any directory. Run the example below from the checkout root. The [sample job export](../examples/weekly-ci-jobs.csv) and [dependency map](../examples/weekly-release-needs.json) are synthetic. The export has 132 job rows from 12 successful attempts of the same workflow.
 
 ```sh
 gatecurve compare-runs examples/weekly-ci-jobs.csv \
@@ -87,7 +87,7 @@ gatecurve compare-runs examples/weekly-ci-jobs.csv \
 
 The command writes one CSV row per run ID and attempt. It includes the gate, UTC timestamps, and times and savings in seconds. The four scenario columns in `weekly.csv` are `Scenario Cache gate time (s)`, `Scenario Cache saving (s)`, `Scenario Shards gate time (s)`, and `Scenario Shards saving (s)`. The name in each header comes from its `--scenario` flag. The Markdown lists each scenario's name, speedup, and target jobs. It names the cache job above the cache table. Optional CSV columns appear when they have values. The file uses UTF-8 with a byte order mark for Excel. If IDs have leading zeros or more than 15 digits, import the ID column as text to preserve all digits in Excel.
 
-The Markdown goes to standard output for pasting into a ticket. The file location goes to standard error in Markdown mode. Without `--format markdown`, the terminal prints the conclusion, `Saved run comparison: weekly.csv`, and the sample range.
+Append `> weekly.md` to save the Markdown for a ticket. The CSV location still goes to standard error. Without `--format markdown`, the terminal prints the conclusion, `Saved run comparison: weekly.csv`, and the sample range.
 
 With 12 attempts, the reported P90 is the second-slowest time, so the drop describes this sample and can change substantially with a few different runs.
 
@@ -123,12 +123,14 @@ Use these columns in your job export.
 | --- | --- |
 | `run_id`, `run_attempt` | The positive integer identifiers from the export. Keep one row per job in each attempt. |
 | `job_name` | The exact name used in the JSON map. Each attempt must contain every job in the map. |
-| `started_at_utc`, `completed_at_utc` | ISO timestamps like `2026-12-01T14:30:00Z` or date and time like `12/01/2026 14:30:00` (month first). Times without an offset are UTC. |
-| `wall_seconds` | Job runtime in seconds, exact to the millisecond. Use a decimal point and quote grouped numbers such as `"1,250"`. |
+| `started_at_utc`, `completed_at_utc` | Prefer ISO timestamps like `2026-12-01T14:30:00Z`. Times without an offset are UTC. Slash dates with the year last are read month first. The command warns if both date orders are possible. |
+| `wall_seconds` | Recorded runtime in seconds, exact to the millisecond. `Wall Time (s)` also works. Use a decimal point and quote grouped numbers such as `"1,250"`. Restore missing runtimes or omit the whole attempt. |
 | `cache_hit`, `workflow_name`, `conclusion` | Optional. With `--cache-job`, include `cache_hit` and enter `true`, `false`, or a blank for that job. If you include `conclusion`, use `success` for every row. |
 | `run_url` | Optional. Use the link to the exact run attempt. Leave this field blank on jobs without a link. Conflicting links leave the attempt without a URL. |
 
-Header case and spaces can vary. Blank lines and extra columns such as `runner_label` and `queued_at_utc` are allowed. List each job in the JSON map with an array of its prerequisite names. Use `[]` for a job with no prerequisites. Both scenarios use this same map. Each `--scenario` takes a name, a speedup of at least 1, and one or more job names. Quote names with spaces.
+For day-first Excel dates, format both UTC timestamp columns as `yyyy-mm-dd hh:mm:ss` before saving as CSV UTF-8. Header case and spaces can vary. Extra named columns, blank lines, and entirely empty trailing columns are allowed.
+
+List each job in the JSON map with an array of its prerequisite names. Use `[]` for a job with no prerequisites. Both scenarios use this same map. Each `--scenario` takes a name, a speedup of at least 1, and one or more job names. Quote names with spaces.
 
 The observed span excludes the wait before the first job starts. The model uses `wall_seconds` for the gate and its prerequisites. The median saving uses the differences within attempts. The P90 drop subtracts the scenario P90 from the baseline P90.
 

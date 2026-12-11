@@ -58,7 +58,7 @@ The HTML report opens at 2× speedup, with a modeled time of 300 seconds. Select
 
 ## More commands
 
-After [installing with pip](#install), run the demo anywhere. Run the other commands from the root of a clone.
+After [installing with pip](#install), run the demo anywhere. Example paths are relative to a checkout.
 
 | Task | Command |
 | --- | --- |

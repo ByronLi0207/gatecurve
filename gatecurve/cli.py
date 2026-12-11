@@ -116,9 +116,18 @@ def _compare_runs(arguments):
     cache_job = arguments.cache_job
     definition = read_needs(arguments.needs)
     limits = limits or definition[1]
-    runs = compare_runs(*inputs, gate, scenarios, cache_job, parallel_limits=limits, definition=definition)
+    ambiguous_dates = []
+    runs = compare_runs(*inputs, gate, scenarios, cache_job, parallel_limits=limits, definition=definition,
+                        ambiguous_dates=ambiguous_dates)
     markdown = arguments.format == "markdown"
-    summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown, parallel_limits=limits, inputs=inputs)
+    date_note = ""
+    if ambiguous_dates:
+        date_note = ("Ambiguous slash dates were read month first (MM/DD/YYYY). "
+                     "For a day-first export (DD/MM/YYYY), convert both timestamp columns to ISO and rerun.")
+        line, column = ambiguous_dates[0]
+        print(f"gatecurve: warning: {arguments.jobs}: line {line}, column {column!r}: {date_note}", file=sys.stderr)
+    summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown, parallel_limits=limits,
+                          inputs=inputs, date_note=date_note if markdown else "")
     _write(output, csv_text(runs, gate, scenarios, limited=bool(limits)))
     saved = f"Saved run comparison: {output}"
     if markdown:

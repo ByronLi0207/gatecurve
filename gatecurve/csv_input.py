@@ -43,15 +43,20 @@ def _check_encoding(path, line, cells, header=()):
             raise _error(path, line, column, "invalid UTF-8. Save the file as UTF-8 CSV.")
 
 
-def _export_rows(path, rows, header):
+def _export_rows(path, rows, header, *, unnamed_tail=0):
+    named_count = len(header)
+    field_count = named_count + unnamed_tail
     for line, cells in rows:
         if not any(cells):
             continue
         _check_encoding(path, line, cells, header)
-        if len(cells) < len(header):
+        if len(cells) < named_count:
             raise _error(path, line, header[len(cells)], "missing field. Include a field for each header.")
-        if len(cells) > len(header):
-            raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
+        if len(cells) > field_count:
+            raise _error(path, line, field_count + 1, "unexpected field. Quote values containing commas.")
+        for index, cell in enumerate(cells[named_count:], named_count + 1):
+            if cell:
+                raise _error(path, line, index, "this column has data but no header. Give it a name or clear its cells.")
         yield line, dict(zip(header, cells))
 
 

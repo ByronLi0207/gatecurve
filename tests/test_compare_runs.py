@@ -69,7 +69,7 @@ def test_compare_runs_keeps_attempt_keys_and_reports_independent_gate_times(week
     assert "- Cache at 1.5x: image (amd64)." in stdout
     assert "- Shards at 5/4x: integration 01, integration 02." in stdout
     assert "queue" in stdout and "nearest rank" in stdout
-    assert stderr == f"Saved run comparison: {output}\n"
+    assert stderr.endswith(f"Saved run comparison: {output}\n")
     assert output.read_bytes().startswith(b"\xef\xbb\xbf")
     with output.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
@@ -127,6 +127,7 @@ def test_compare_runs_keeps_unambiguous_links_by_attempt(weekly):
 @pytest.mark.parametrize(("before", "after", "location", "fix"), [
     ("1,250", "12,50", "line 7, column 'wall_seconds'", "decimal point"),
     ("12/01/2026 10:00:15", "12/32/2026 10:00:15", "line 3, column 'started_at_utc'", "ISO timestamp"),
+    ("12/01/2026 10:00:15", "30/11/2026 10:00:15", "line 3, column 'started_at_utc'", "Convert day-first spreadsheet dates"),
     ("2026-12-01T11:02:10+01:00", "2026-12-01T11:02:00+01:00", "line 6, column 'completed_at_utc'", "at or after"),
     (",publish,2026-12-01 10:02:10", ",checkout,2026-12-01 10:02:10", "line 7, column 'job_name'", "one row"),
     (",publish,2026-12-01 10:02:10", ",upload,2026-12-01 10:02:10", "line 7, column 'job_name'", "dependency map"),
@@ -142,6 +143,21 @@ def test_bad_export_has_row_and_repair(weekly, capsys, before, after, location, 
     assert not output.exists()
 
 
+@pytest.mark.parametrize("markdown", [False, True])
+def test_compare_runs_warns_when_slash_dates_could_be_day_first(weekly, capsys, markdown):
+    source, _, output, args, scenarios = weekly
+    flags = ["--format", "markdown"] if markdown else []
+    assert main(args + scenarios + flags) == 0
+    stdout, stderr = capsys.readouterr()
+    warning = "Ambiguous slash dates were read month first (MM/DD/YYYY)."
+    assert f"gatecurve: warning: {source}: line 3, column 'started_at_utc': {warning}" in stderr
+    assert stderr.count(warning) == 1
+    assert "convert both timestamp columns to ISO" in stderr
+    if markdown:
+        assert f"> {warning}" in stdout
+    assert output.exists()
+
+
 def test_missing_job_keeps_a_previous_csv(weekly, capsys):
     source, _, output, args, scenarios = weekly
     lines = source.read_text(encoding="utf-8-sig").splitlines()
@@ -154,6 +170,7 @@ def test_missing_job_keeps_a_previous_csv(weekly, capsys):
 
 def test_text_summary_and_output_collision(weekly, capsys):
     source, _, output, args, scenarios = weekly
+    source.write_text(source.read_text(encoding="utf-8-sig").replace("12/01/2026", "2026-12-01"))
     assert main(args + scenarios) == 0
     stdout, stderr = capsys.readouterr()
     assert not stderr
@@ -224,4 +241,20 @@ def test_invalid_dependencies_name_the_graph_and_job(weekly, capsys):
     graph.write_text(json.dumps(payload))
     assert main(args + scenarios) == 2
     assert f"{graph}: job " in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_missing_runtime_explains_how_to_repair_the_attempt(weekly, capsys):
+    source, _, output, args, scenarios = weekly
+    source.write_text(
+        source.read_text(encoding="utf-8-sig").replace(",90,false", ",,false", 1),
+        encoding="utf-8-sig",
+    )
+
+    assert main(args + scenarios) == 2
+    error = capsys.readouterr().err
+    assert f"{source}: line 3, column 'wall_seconds': missing duration." in error
+    assert "Enter the recorded runtime in seconds" in error
+    assert "completed_at_utc minus started_at_utc if those timestamps measure runtime" in error
+    assert "remove the whole attempt if runtime is unavailable" in error
     assert not output.exists()
