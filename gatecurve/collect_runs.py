@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
 from html import escape
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import __version__
@@ -30,18 +31,31 @@ class _Listing:
 
 @dataclass(frozen=True)
 class Collection:
-    jsonl: str
+    records: tuple[tuple[int, dict], ...]
     commits: Counter
     excluded: list[tuple[int, int, str]]
-    scope: str
+    inputs: tuple[Path, Path]
+    context: str
 
-    def summary(self, *, markdown=False):
-        attempts = _count(sum(self.commits.values()), "attempt")
-        commits = _count(len(self.commits), "commit")
-        excluded = _count(len(self.excluded), "attempt")
-        lines = [f"Collected {attempts} across {commits}. Excluded {excluded}."]
-        lines.extend(("", _cell(self.scope) if markdown else self.scope))
-        if self.commits:
+    @property
+    def jsonl(self):
+        return "".join(json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n"
+                       for _, row in self.records)
+
+    @property
+    def scope(self):
+        list_path, details_path = self.inputs
+        return f"Inputs: {list_path.name}, {details_path.name}. Gatecurve {__version__}. {self.context}"
+
+    def selection_lines(self, *, markdown=False, include_inputs=True, include_commits=False):
+        conclusion = f"Excluded {_count(len(self.excluded), 'attempt')}."
+        if include_inputs:
+            attempts = _count(sum(self.commits.values()), "attempt")
+            commits = _count(len(self.commits), "commit")
+            conclusion = f"Collected {attempts} across {commits}. {conclusion}"
+        scope = self.scope if include_inputs else self.context
+        lines = [conclusion, "", _cell(scope) if markdown else scope]
+        if include_commits and self.commits:
             lines.append("")
             if markdown:
                 lines.extend(("| Commit SHA | Attempts |", "| --- | ---: |"))
@@ -55,7 +69,10 @@ class Collection:
                 lines.extend(f"| {run_id} | {attempt} | {_cell(reason)} |" for run_id, attempt, reason in self.excluded)
             else:
                 lines.extend(f"Run {run_id}, attempt {attempt}: {reason}" for run_id, attempt, reason in self.excluded)
-        return "\n".join(lines)
+        return lines
+
+    def summary(self, *, markdown=False):
+        return "\n".join(self.selection_lines(markdown=markdown, include_commits=True))
 
 
 def _count(count, name):
@@ -179,17 +196,16 @@ def collect_runs(list_path, details_path, repository, workflow, from_date, throu
                         if missing_jobs:
                             reason = f"Rerun is missing {min(missing_jobs)!r} from attempt 1. Use a full rerun."
                         else:
-                            included.append({
+                            included.append((line, {
                                 "databaseId": run_id, "attempt": attempt, "headSha": listed.sha, "workflowDatabaseId": workflow,
                                 "createdAt": listed.created_at, "url": url, "conclusion": "success",
                                 "jobs": [{field: job[field] for field in _JOB_FIELDS if field in job} for job in row["jobs"]],
-                            })
+                            }))
             if reason:
                 excluded[key] = reason
 
-    included.sort(key=lambda row: row["headSha"])
-    jsonl = "".join(json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n" for row in included)
-    scope = (f"Inputs: {list_path.name}, {details_path.name}. Gatecurve {__version__}. "
-             f"{repository}, workflow {workflow}. Run creation dates {start} through {finish}, inclusive in UTC.")
-    return Collection(jsonl, Counter(row["headSha"] for row in included),
-                      [(run, attempt, reason) for (run, attempt), reason in sorted(excluded.items())], scope)
+    included.sort(key=lambda record: record[1]["headSha"])
+    context = f"{repository}, workflow {workflow}. Run creation dates {start} through {finish}, inclusive in UTC."
+    return Collection(tuple(included), Counter(row["headSha"] for _, row in included),
+                      [(run, attempt, reason) for (run, attempt), reason in sorted(excluded.items())],
+                      (list_path, details_path), context)

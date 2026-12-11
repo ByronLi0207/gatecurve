@@ -303,9 +303,9 @@ The loop keeps the attempts it could download and reports each fetch failure wit
 
 ## Compare a month across commits
 
-Use saved successful, complete attempts such as the output of `collect-runs`. Keep the `collect-runs` summary for the selection window and exclusions. The comparison reads only the attempts in the collected JSONL. Remove cache rows for excluded attempts. To get local exports from GitHub, see the [optional `gh` loop](#save-a-run-list-and-every-attempt-with-gh).
+Use saved successful, complete attempts such as the output of `collect-runs`. Keep the `collect-runs` summary for the selection window and exclusions. Remove cache rows for excluded attempts. If you have the original run list and attempt details, [make the full report in one command](#make-a-monthly-report-from-saved-exports).
 
-Save the workflow that ran for each `headSha` at `revisions/<full-sha>/release.yml`. When the workflow ran from that commit, `git show "${sha}:.github/workflows/release.yml"` prints the YAML from a local checkout that has the commit. The command groups byte-for-byte matches and compares the scenarios within each group. A change to the workflow file starts a separate group.
+Save the workflow that ran for each `headSha` at `revisions/<full-sha>/release.yml`. Commits share a group when their parsed workflow settings match. Comments, indentation, and equivalent YAML styles can share a group. A change to a setting such as `max-parallel` starts a separate group. The order of lists and matrix axes is retained.
 
 Gatecurve reads each workflow group's fixed matrix limits from its saved YAML. If a limit depends on values from the run, supply the actual limits using `--max-parallel N JOB [JOB ...]`. These options replace all saved limits in every workflow group. If the manual limits or the job names differ across revisions, split the saved attempts and compare each set separately.
 
@@ -329,9 +329,50 @@ Lowest modeled P90 by workflow group for Promote production: Cache in 1, Shards 
 Compared 6 attempts across 3 commits and 2 workflow groups. Job times span 2026-11-03T14:30:00Z to 2026-11-28T14:35:31Z.
 ```
 
-The four-slot group reports a Cache P90 of 230.333 seconds. The two-slot group reports a Shards P90 of 232 seconds. Each group's table also gives the observed and baseline P90, the P90 drop, and the number of attempts with no saving. The file message is `Saved monthly comparison: build/monthly-handoff/month.csv`. It goes to standard error in Markdown mode. The default text summary prints the conclusion, then the file message.
+The four-slot group reports a Cache P90 of 230.333 seconds. The two-slot group reports a Shards P90 of 232 seconds. Each group shows its short commit SHAs, UTC job dates, observed and baseline P90, the P90 drop, and attempts with no saving. With `--cache`, it also shows the count and median savings for hits, misses, and unknowns. The file message is `Saved monthly comparison: build/monthly-handoff/month.csv`. It goes to standard error in Markdown mode. The default text summary prints the conclusion, then the file message.
 
 Paste the grouped Markdown summary into a ticket and attach the CSV. The CSV keeps the original commit SHA, run ID, attempt and link for each row. Import long IDs as text in Excel to keep all digits.
+
+### Make a monthly report from saved exports
+
+This synthetic release example has [60 runs](../examples/monthly-adoption/list.jsonl), [62 attempts with 616 job records](../examples/monthly-adoption/details.jsonl), three saved workflow revisions, and [BuildKit cache records](../examples/monthly-adoption/buildkit-cache.csv). Two runs succeeded on retry. Install the Actions extra as shown above and run from the checkout root.
+
+```sh
+gatecurve compare-monthly examples/monthly-adoption/list.jsonl \
+  --attempt-details examples/monthly-adoption/details.jsonl \
+  --repository demo-fixtures/payment-release --workflow 823101 \
+  --from-date 2026-11-01 --through-date 2026-11-30 \
+  --workflows examples/monthly-adoption/revisions --workflow-file release.yml \
+  --finish-at 'Approve production rollout' \
+  --scenario Cache 1.5 'Build OCI image [amd64]' \
+  --scenario Shards 1.25 'Contract tests (1/4)' 'Contract tests (2/4)' 'Contract tests (3/4)' 'Contract tests (4/4)' \
+  --cache examples/monthly-adoption/buildkit-cache.csv --cache-job 'Build OCI image [amd64]' \
+  --output build/monthly-adoption/nov.csv --format markdown
+```
+
+The report starts with these lines.
+
+```text
+Lowest modeled P90 by workflow group for Approve production rollout: Cache in 1, Shards in 1.
+
+Compared 60 attempts across 3 commits and 2 workflow groups. Job times span 2026-11-01T06:00:08Z to 2026-11-30T18:04:47Z.
+```
+
+The two-slot group spans Nov 1 through Nov 15 UTC. It pools 30 attempts from `c65175a9` and `f3101772`, and its Shards P90 is 253.2 seconds, down from 304. Here is the four-slot group's cache table. All savings are in seconds.
+
+```text
+| Cache hit | Attempts | Cache | Shards |
+| --- | ---: | ---: | ---: |
+| No | 10 | 86.833 | 0 |
+| Yes | 10 | 27 | 0 |
+| Unknown | 10 | 68.167 | 0 |
+```
+
+The four-slot group spans Nov 16 through Nov 30 UTC, with 30 attempts from `6b48b73f`. Cache lowers its modeled P90 from 312 to 223.667 seconds. The same Markdown names the two excluded attempts. The command writes one CSV at `build/monthly-adoption/nov.csv`.
+
+For your own saved exports, replace the input paths, repository, workflow ID, and dates. The date window includes both endpoints and uses each run's creation date in UTC. Group dates cover the jobs from first start to gate finish. Include cache records for any exported attempts. Rows for known excluded attempts are skipped. Blank or missing records count as unknown.
+
+If the workflow ran from each run's `headSha`, you can replace `--workflows ... --workflow-file release.yml` with `--git-worktree . --workflow-file .github/workflows/release.yml` from the source checkout. Gatecurve uses `git show` on the local history. Make sure the selected commits and workflow path exist there. To download source files before running the report, see the [optional `gh` commands](#save-a-run-list-and-every-attempt-with-gh).
 
 ## Replay archived CI runs
 

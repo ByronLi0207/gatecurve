@@ -136,13 +136,39 @@ def _compare_monthly(arguments):
 
     scenarios, limits = _comparison_options(arguments)
     output = arguments.output
-    result = compare_monthly(
-        arguments.runs, arguments.workflows, arguments.workflow_file, arguments.finish_at,
-        scenarios, arguments.cache, arguments.cache_job, parallel_limits=limits,
-    )
-    check_destinations([output], result.inputs)
     markdown = arguments.format == "markdown"
-    summary = result.summary(markdown=markdown)
+    runs_path = arguments.runs
+    selection = None
+    inputs = [runs_path]
+    if arguments.cache is not None:
+        inputs.append(arguments.cache)
+    selection_options = ("repository", "workflow", "from_date", "through_date")
+    if arguments.attempt_details is not None:
+        missing = [f"--{name.replace('_', '-')}" for name in selection_options if getattr(arguments, name) is None]
+        if missing:
+            raise ValueError(f"Supply {', '.join(missing)} with --attempt-details to select the monthly attempts.")
+        inputs.append(arguments.attempt_details)
+        check_destinations([output], inputs)
+        selection = collect_runs(
+            runs_path, arguments.attempt_details, arguments.repository, arguments.workflow,
+            arguments.from_date, arguments.through_date,
+        )
+        if not selection.records:
+            raise ValueError(
+                "No successful complete attempts match the monthly selection. "
+                "Check the workflow ID and dates or export complete attempts.\n\n" + selection.summary(markdown=markdown)
+            )
+        runs_path = arguments.attempt_details
+    elif any(getattr(arguments, name) is not None for name in selection_options):
+        raise ValueError("Add --attempt-details and pass the saved run list as the first argument to select attempts.")
+    other_attempts = {(str(run), str(attempt)) for run, attempt, _ in selection.excluded} if selection else set()
+    result = compare_monthly(
+        runs_path, arguments.workflows, arguments.workflow_file, arguments.finish_at,
+        scenarios, arguments.cache, arguments.cache_job, parallel_limits=limits, git_worktree=arguments.git_worktree,
+        records=selection.records if selection else None, other_attempts=other_attempts,
+    )
+    check_destinations([output], (*inputs, *result.inputs))
+    summary = result.summary(markdown=markdown, selection=selection)
     _write(output, result.csv_text())
     saved = f"Saved monthly comparison: {output}"
     if markdown:
@@ -397,10 +423,18 @@ def _parser():
     compare.add_argument("--needs", type=Path, required=True, help="JSON dependencies and any saved matrix limits")
     _add_comparison_options(compare)
 
-    monthly = commands.add_parser("compare-monthly", help="compare speedups across commits with identical workflow files")
-    monthly.add_argument("runs", type=Path, help="JSONL with complete successful attempts and their commit SHAs")
-    monthly.add_argument("--workflows", type=Path, required=True, metavar="DIR", help="directory with one subdirectory per commit SHA")
-    monthly.add_argument("--workflow-file", type=Path, required=True, metavar="PATH", help="path to the workflow YAML within each SHA directory")
+    monthly = commands.add_parser("compare-monthly", help="compare speedups across commits with matching workflow settings")
+    monthly.add_argument("runs", type=Path, help="JSONL with successful attempts, or a saved run list with --attempt-details")
+    workflows = monthly.add_mutually_exclusive_group(required=True)
+    workflows.add_argument("--workflows", type=Path, metavar="DIR", help="directory with one subdirectory per commit SHA")
+    workflows.add_argument("--git-worktree", type=Path, metavar="DIR", help="local Git worktree with the saved run commits")
+    monthly.add_argument("--workflow-file", type=Path, required=True, metavar="PATH",
+                         help="workflow YAML path within the Git repository or each SHA directory")
+    monthly.add_argument("--attempt-details", type=Path, metavar="JSONL", help="saved gh run view details to match to the run list")
+    monthly.add_argument("--repository", metavar="OWNER/REPO", help="repository from the saved run list")
+    monthly.add_argument("--workflow", type=int, metavar="ID", help="numeric workflow ID from the saved run list")
+    monthly.add_argument("--from-date", metavar="DATE", help="first run creation date in UTC")
+    monthly.add_argument("--through-date", metavar="DATE", help="last run creation date in UTC")
     monthly.add_argument("--cache", type=Path, help="optional CSV of recorded cache hits by run ID, attempt, and job name")
     _add_comparison_options(monthly)
 

@@ -24,7 +24,7 @@ _MAX_JOBS = 10_000
 _PAGE_SIZE = 100
 
 
-def read_workflow_yaml(data: bytes) -> object:
+def read_workflow_yaml(data: bytes, *, actions_scalars=False) -> object:
     try:
         import yaml
     except ImportError as exc:
@@ -48,6 +48,27 @@ def read_workflow_yaml(data: bytes) -> object:
                         )
                     seen.add(key)
             return mapping
+
+    if actions_scalars:
+        # Actions uses YAML 1.2 spellings. In particular, `on` and `off` are strings.
+        prefix = "tag:yaml.org,2002:"
+        replaced = {prefix + kind for kind in ("bool", "timestamp", "int", "float")}
+        UniqueKeysLoader.yaml_implicit_resolvers = {
+            char: [(tag, pattern) for tag, pattern in rules if tag not in replaced]
+            for char, rules in yaml.SafeLoader.yaml_implicit_resolvers.items()
+        }
+        UniqueKeysLoader.add_implicit_resolver(prefix + "bool", re.compile(r"^(true|True|TRUE|false|False|FALSE)$"), "tTfF")
+        UniqueKeysLoader.add_implicit_resolver(prefix + "int", re.compile(r"^[-+]?([0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"), "-+0123456789")
+        UniqueKeysLoader.add_implicit_resolver(prefix + "float", re.compile(
+            r"^[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$"
+            r"|^[-+]?\.(?:inf|Inf|INF)$|^\.(?:nan|NaN|NAN)$"), "-+0123456789.")
+
+        def decimal_integer(loader, node):
+            text = loader.construct_scalar(node)
+            base = {"0o": 8, "0x": 16}.get(text.lstrip("-+")[:2], 10)
+            return int(text, base)
+
+        UniqueKeysLoader.add_constructor(prefix + "int", decimal_integer)
 
     try:
         return yaml.load(data, Loader=UniqueKeysLoader)

@@ -88,7 +88,8 @@ def test_monthly_example_keeps_original_attempts_and_both_workflow_groups(tmp_pa
         assert row["Commit SHA"] == original[key]["headSha"]
         assert row["Run URL"] == original[key]["url"] + f"/attempts/{key[1]}"
         yaml = (revisions / row["Commit SHA"] / "release.yml").read_bytes()
-        assert sha256(yaml).hexdigest() in stdout
+        assert f"`{row['Commit SHA'][:8]}`" in stdout
+        assert sha256(yaml).hexdigest() not in stdout
         (two_slots if b"max-parallel: 2" in yaml else four_slots).append(row)
     assert {row["Cache hit"] for row in runs} == {"Yes", "No", "Unknown"}
     two_group = {row["Workflow group"] for row in two_slots}
@@ -148,14 +149,19 @@ def test_monthly_requires_explicit_limits_for_dynamic_max_parallel(tmp_path, cap
     assert stdout.count("At most 2 in parallel") == 2
 
 
-def test_monthly_matches_exact_bytes_even_when_dependencies_are_identical(tmp_path, capsys):
+def test_monthly_groups_comments_and_yaml_format_changes(tmp_path, capsys):
     first, second, *_ = _read_runs(EXAMPLE / "runs.jsonl")
     original = EXAMPLE / "revisions" / first["headSha"] / "release.yml"
     for attempt in (first, second):
         attempt.pop("url")
         path = tmp_path / "revisions" / attempt["headSha"] / original.name
         path.parent.mkdir(parents=True)
-        path.write_bytes(original.read_bytes() + (b"\n# Revision comment.\n" if attempt is second else b""))
+        content = original.read_bytes()
+        if attempt is second:
+            content = content.replace(b"on: workflow_dispatch", b"'on': 'workflow_dispatch'  # Maintenance")
+            content = content.replace(b"needs: [verify, arm64, smoke]", b"needs:\n      - verify\n      - arm64\n      - smoke")
+            content = b"# Revision comment.\r\n" + content.replace(b"\n", b"\r\n")
+        path.write_bytes(content)
     first["headSha"] = first["headSha"].upper()
     first["jobs"][0]["startedAt"] = "11/03/2026 14:30:00"
     runs = tmp_path / "runs.jsonl"
@@ -165,12 +171,32 @@ def test_monthly_matches_exact_bytes_even_when_dependencies_are_identical(tmp_pa
     _write_runs(runs, [first, second])
     assert main([*_arguments(runs, tmp_path / "revisions", output), "--cache", str(cache), "--cache-job", BUILD]) == 0
     stdout = capsys.readouterr().out
-    assert "2 workflow groups" in stdout
+    assert "1 workflow group." in stdout
+    assert "Unknown: 2 attempts." in stdout
     rows = _read_report(output)
-    assert len({row["Workflow group"] for row in rows}) == 2
+    assert len({row["Workflow group"] for row in rows}) == 1
     assert {"Run URL", "Cache hit"}.isdisjoint(rows[0])
     assert {row["Commit SHA"] for row in rows} == {first["headSha"], second["headSha"]}
     assert {row[OBSERVED] for row in rows} == {"253", "259"}
+
+
+@pytest.mark.parametrize(("first_value", "second_value"), [
+    ("concurrency: release-2", "concurrency: release-4"),
+    ("env: {FEATURE: off}", "env: {FEATURE: false}"),
+])
+def test_monthly_keeps_changed_settings_even_with_same_modeled_dependencies(tmp_path, capsys, first_value, second_value):
+    attempts = _read_runs(EXAMPLE / "runs.jsonl")[:2]
+    revisions = tmp_path / "revisions"
+    original = (EXAMPLE / "revisions" / attempts[0]["headSha"] / "release.yml").read_text(encoding="utf-8")
+    for attempt, value in zip(attempts, (first_value, second_value)):
+        path = revisions / attempt["headSha"] / "release.yml"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"{value}\n{original}", encoding="utf-8")
+    runs, output = tmp_path / "runs.jsonl", tmp_path / "month.csv"
+    _write_runs(runs, attempts)
+
+    assert main(_arguments(runs, revisions, output)) == 0
+    assert "2 workflow groups" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("changes", "error_column", "fix"), [

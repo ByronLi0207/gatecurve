@@ -68,7 +68,7 @@ After [installing with pip](#install), run the demo anywhere. Run the other comm
 | [Replay the Black run](examples/real-actions/README.md#reproduce-offline) | `gatecurve import-actions examples/real-actions/plan.json examples/real-actions/capture.json --output build/black-input/workflow.json --provenance-output build/black-input/provenance.json && gatecurve analyze build/black-input/workflow.json --output-dir build/black --provenance build/black-input/provenance.json --title "Black CI on Windows ARM"` |
 
 See the [usage guide](docs/usage.md) for full commands and sample output.
-For handoffs, see how to [prepare a monthly release export](docs/usage.md#prepare-a-monthly-release-export), [compare a month across commits](docs/usage.md#compare-a-month-across-commits), [compare release speedups with a matrix limit](docs/usage.md#compare-release-speedups-with-a-matrix-limit), [capture a public Actions run](docs/actions.md#capture-a-public-run), [verify a report](docs/method.md#verify-a-report), or [replay all three Black attempts offline](examples/real-actions/README.md#replay-all-three-attempts).
+For handoffs, see how to [prepare a monthly release export](docs/usage.md#prepare-a-monthly-release-export), [compare a month across commits](docs/usage.md#compare-a-month-across-commits), [compare release speedups with a matrix limit](docs/usage.md#compare-release-speedups-with-a-matrix-limit), [capture a public Actions run](docs/actions.md#capture-a-public-run), [verify a report](docs/method.md#verify-a-report), [replay all three Black attempts offline](examples/real-actions/README.md#replay-all-three-attempts), or [make a monthly report from saved exports](docs/usage.md#make-a-monthly-report-from-saved-exports).
 
 ## Input format
 

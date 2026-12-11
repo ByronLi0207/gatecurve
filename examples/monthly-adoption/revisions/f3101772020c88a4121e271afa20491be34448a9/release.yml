@@ -1,0 +1,49 @@
+# Synthetic payment release workflow.
+name: Synthetic payment release
+on: workflow_dispatch
+jobs:
+  prepare:
+    name: Prepare release inputs
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Prepare"
+  amd64:
+    name: Build OCI image [amd64]
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build amd64"
+  arm64:
+    name: Build OCI image [arm64]
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build arm64"
+  sign:
+    name: Sign OCI image
+    needs: amd64
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Sign image"
+  contracts:
+    name: Contract tests (${{ matrix.shard }}/4)
+    needs: prepare
+    strategy:
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Run contract tests"
+  smoke:
+    name: Smoke test deployment
+    needs: contracts
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Smoke test"
+  approve:
+    name: Approve production rollout
+    needs: [sign, arm64, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Approve"

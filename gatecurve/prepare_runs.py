@@ -123,9 +123,9 @@ def _head_sha(path, line, value):
     return value.lower()
 
 
-def _run_records(path):
+def _run_records(path, *, records=None):
     first_lines = {}
-    for line, payload in _jsonl_objects(path):
+    for line, payload in _jsonl_objects(path) if records is None else records:
         commit = _head_sha(path, line, payload["headSha"]) if "headSha" in payload else None
         run_id = _positive_id(path, line, "databaseId", payload.get("databaseId"))
         attempt = _positive_id(path, line, "attempt", payload.get("attempt"))
@@ -168,7 +168,7 @@ def _read_runs(path, head_sha=None):
     return attempts, other_attempts
 
 
-def _draft_needs(path, run_path, attempts, *, workflow_bytes=None, require_parallel_limits=False):
+def _draft_needs(path, run_path, attempts, *, workflow=None, require_parallel_limits=False):
     (run_id, _), first = next(iter(attempts.items()))
     rows = [
         {"id": job.id, "run_id": run_id, "name": name, "status": "completed", "conclusion": "success",
@@ -176,7 +176,8 @@ def _draft_needs(path, run_path, attempts, *, workflow_bytes=None, require_paral
         for name, job in first.jobs.items()
     ]
     try:
-        workflow = read_workflow_yaml(path.read_bytes() if workflow_bytes is None else workflow_bytes)
+        if workflow is None:
+            workflow = read_workflow_yaml(path.read_bytes())
         plan, warnings, limits = infer_workflow_topology(
             workflow, {"jobs": rows, "total_count": len(rows)}, require_parallel_limits=require_parallel_limits,
         )
