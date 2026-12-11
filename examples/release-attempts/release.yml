@@ -1,0 +1,14 @@
+# Synthetic workflow for the example's first commit.
+on: workflow_dispatch
+jobs:
+  build:
+    name: Build container
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo build
+  promote:
+    name: Promote gate
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo promote

@@ -14,6 +14,7 @@ from . import __version__
 from .actions import draft_plan, import_actions_with_provenance
 from .actions_capture import capture_public_attempt, read_workflow_yaml
 from .actions_topology import infer_draft_plan
+from .collect_runs import collect_runs
 from .compare_runs import Scenario, compare_runs, csv_text, summary as run_summary
 from .core import Workflow, sweep, verify
 from .csv_input import read_workflow_csv
@@ -98,14 +99,21 @@ def _compare_runs(arguments):
     if scenarios[0].name.casefold() == scenarios[1].name.casefold():
         raise ValueError("give the two scenarios different names")
 
+    limits = []
+    for count, *jobs in arguments.max_parallel:
+        if not jobs or not re.fullmatch(r"[0-9]+", count) or int(count) < 1:
+            raise ValueError("--max-parallel needs a positive whole number and at least one job name. Use N JOB [JOB ...].")
+        limits.append((int(count), jobs))
+
     output = arguments.output
-    check_destinations([output], [arguments.jobs, arguments.needs])
+    inputs = [arguments.jobs, arguments.needs]
+    check_destinations([output], inputs)
     gate = arguments.finish_at
     cache_job = arguments.cache_job
-    runs = compare_runs(arguments.jobs, arguments.needs, gate, scenarios, cache_job)
+    runs = compare_runs(*inputs, gate, scenarios, cache_job, parallel_limits=limits)
     markdown = arguments.format == "markdown"
-    summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown)
-    _write(output, csv_text(runs, gate, scenarios))
+    summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown, parallel_limits=limits, inputs=inputs)
+    _write(output, csv_text(runs, gate, scenarios, limited=bool(limits)))
     saved = f"Saved run comparison: {output}"
     if markdown:
         print(summary, flush=True)
@@ -114,7 +122,27 @@ def _compare_runs(arguments):
         conclusion, scope = summary.split("\n", 1)
         print(conclusion)
         print(saved)
-        print(scope)
+        print(scope.lstrip("\n"))
+
+
+def _collect_runs(arguments):
+    inputs = [arguments.list, arguments.details]
+    output = arguments.output
+    check_destinations([output], inputs)
+    result = collect_runs(*inputs, arguments.repository, arguments.workflow, arguments.from_date, arguments.through_date)
+    markdown = arguments.format == "markdown"
+    summary = result.summary(markdown=markdown)
+    _write(output, result.jsonl)
+    saved = f"Saved run export: {output}"
+    if markdown:
+        print(summary, flush=True)
+        print(saved, file=sys.stderr)
+    else:
+        conclusion, _, details = summary.partition("\n")
+        print(conclusion)
+        print(saved)
+        if details.strip():
+            print(details.lstrip("\n"))
 
 
 def _prepare_runs(arguments):
@@ -124,7 +152,9 @@ def _prepare_runs(arguments):
     if arguments.cache is not None:
         inputs.append(arguments.cache)
     check_destinations([jobs, dependencies], inputs)
-    jobs_csv, needs, attempts, row_count = prepare_runs(arguments.runs, arguments.workflow, arguments.cache)
+    jobs_csv, needs, attempts, row_count = prepare_runs(
+        arguments.runs, arguments.workflow, arguments.cache, head_sha=arguments.head_sha
+    )
     replace_outputs({jobs: jobs_csv, dependencies: json_text(needs)}, inputs)
     print(f"Prepared {row_count} job rows from {attempts} run attempts. Review the draft dependencies before comparing runs.")
     print(f"Saved jobs: {jobs}")
@@ -323,6 +353,10 @@ def _parser():
         help="give NAME SPEEDUP JOB [JOB ...] twice, once for each scenario",
     )
     compare.add_argument("--cache-job", metavar="JOB", action=_StoreOnce, help="group by the recorded cache hit for this job")
+    compare.add_argument(
+        "--max-parallel", metavar="VALUE", nargs="+", action="append", default=[],
+        help="give N JOB [JOB ...] for each group of jobs that share N slots",
+    )
     compare.add_argument("--output", type=Path, required=True, help="write the per-attempt CSV here")
     compare.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
 
@@ -330,7 +364,18 @@ def _parser():
     prepare.add_argument("runs", type=Path, help="JSONL with one gh run view result per attempt")
     prepare.add_argument("--workflow", type=Path, required=True, help="Actions workflow YAML for these attempts")
     prepare.add_argument("--cache", type=Path, help="optional CSV of recorded cache hits by run ID, attempt, and job name")
+    prepare.add_argument("--head-sha", metavar="SHA", help="prepare only attempts from this run commit")
     prepare.add_argument("--output-dir", type=Path, required=True, help="write jobs.csv and release-needs.json here")
+
+    collect = commands.add_parser("collect-runs", help="group local Actions exports by run commit")
+    collect.add_argument("list", type=Path, help="JSONL list of workflow runs saved with gh run list")
+    collect.add_argument("details", type=Path, help="JSONL attempt details saved with gh run view")
+    collect.add_argument("--repository", required=True, metavar="OWNER/REPO", help="repository from the export")
+    collect.add_argument("--workflow", type=int, required=True, metavar="ID", help="numeric workflow ID from the export")
+    collect.add_argument("--from-date", required=True, metavar="DATE", help="first run creation date in UTC")
+    collect.add_argument("--through-date", required=True, metavar="DATE", help="last run creation date in UTC")
+    collect.add_argument("--output", type=Path, required=True, help="write one JSONL grouped by run commit")
+    collect.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
 
     draft = commands.add_parser("draft-actions-plan", help="draft job names and IDs from an archived attempt")
     draft.add_argument("jobs", type=Path)
@@ -368,6 +413,8 @@ def main(argv=None) -> int:
             _compare_runs(arguments)
         elif arguments.command == "prepare-runs":
             _prepare_runs(arguments)
+        elif arguments.command == "collect-runs":
+            _collect_runs(arguments)
         elif arguments.command == "capture-actions-plan":
             output = arguments.output_dir
             draft_path = output / "plan.json"

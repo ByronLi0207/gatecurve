@@ -169,6 +169,103 @@ For your own export, save one JSON object per line with `databaseId`, `attempt`,
 
 The optional UTF-8 cache CSV uses `run_id,run_attempt,job_name,cache_hit`. Header case and spaces can vary. Use one row per job with `true`, `false`, `1`, `0`, or a blank for unknown. Omit `--cache` if you have no cache file. Use `--cache-job` in the comparison when the prepared CSV includes cache records.
 
+## Compare release speedups with a matrix limit
+
+This synthetic [November release export](../examples/limited-release/runs.jsonl) has 36 attempts and 360 jobs. Its [workflow](../examples/limited-release/release.yml) limits four integration shards to two at a time. The [cache CSV](../examples/limited-release/cache.csv) records 12 misses and 24 hits. Install the Actions extra as shown above, then run these commands from the clone.
+
+```sh
+gatecurve prepare-runs examples/limited-release/runs.jsonl \
+  --workflow examples/limited-release/release.yml --cache examples/limited-release/cache.csv \
+  --output-dir build/limited-release
+
+gatecurve compare-runs build/limited-release/jobs.csv \
+  --needs build/limited-release/release-needs.json --finish-at "Promote gate" \
+  --max-parallel 2 "Integration (1/4)" "Integration (2/4)" "Integration (3/4)" "Integration (4/4)" \
+  --scenario Cache 1.5 "Build image (amd64)" \
+  --scenario Shards 1.25 "Integration (1/4)" "Integration (2/4)" "Integration (3/4)" "Integration (4/4)" \
+  --cache-job "Build image (amd64)" --output build/limited-release/month.csv --format markdown
+```
+
+```markdown
+Lower modeled P90 for Promote gate: Shards at 344 s (down 40 s from 384 s).
+
+Compared 36 attempts from 2026-11-02T08:00:00Z to 2026-11-30T01:06:52Z.
+
+Observed gate time runs from the first job start to the gate finish. It includes intervening waits.
+Inputs: jobs.csv, release-needs.json. Gatecurve 0.1.0. All times are in seconds. P90 uses nearest rank.
+Jobs start when dependencies and a slot in their own group are ready. Ready jobs in a group take slots by recorded start time, then by job name. Slots free at the same time are counted together. Jobs outside these groups have unlimited slots.
+
+- At most 2 in parallel: Integration (1/4), Integration (2/4), Integration (3/4), Integration (4/4).
+
+- Cache at 1.5x: Build image (amd64).
+- Shards at 1.25x: Integration (1/4), Integration (2/4), Integration (3/4), Integration (4/4).
+
+| Gate time | P90 | P90 drop |
+| --- | --- | --- |
+| Observed gate time | 406 |  |
+| Modeled baseline | 384 |  |
+| Cache | 384 | 0 |
+| Shards | 344 | 40 |
+
+Median saving per attempt by recorded cache hit for Build image (amd64).
+
+| Cache hit | Attempts | Cache | Shards |
+| --- | --- | --- | --- |
+| No | 12 | 0 | 27 |
+| Yes | 24 | 0 | 58.8 |
+```
+
+The file message is `Saved run comparison: build/limited-release/month.csv`. The Excel-ready CSV keeps the run ID, attempt, link when present, and both scenarios' times in seconds. `Lower gate time` compares the two scenarios for that attempt. The Markdown summary goes to standard output and the file message goes to standard error.
+
+Use one `--max-parallel N JOB [JOB ...]` per limited matrix. Copy the cap from `strategy.max-parallel` in the workflow that ran. Include every member that shares its slots, including jobs the gate does not depend on. A job can belong to one group. The recorded timestamps set priority among ready jobs. The model leaves out runner shortages, queues shared with other attempts, and setup delays beyond the job durations. With the limit omitted, this example gives Cache a modeled P90 of 246.667 s against an unlimited baseline of 344 s.
+
+## Group saved release attempts by commit
+
+The synthetic [run list](../examples/release-attempts/list.jsonl) and [attempt details](../examples/release-attempts/details.jsonl) follow the GitHub CLI export fields. Collect a month from these saved files.
+
+```sh
+gatecurve collect-runs examples/release-attempts/list.jsonl examples/release-attempts/details.jsonl \
+  --repository fixture/release --workflow 31001 \
+  --from-date 2026-11-01 --through-date 2026-11-30 --output build/release-runs.jsonl
+```
+
+```text
+Collected 2 attempts across 2 commits. Excluded 2 attempts.
+Saved run export: build/release-runs.jsonl
+Inputs: list.jsonl, details.jsonl. Gatecurve 0.1.0. fixture/release, workflow 31001. Run creation dates 2026-11-01 through 2026-11-30, inclusive in UTC.
+
+Commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1 attempt
+Commit bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1 attempt
+
+Run 86001001, attempt 1: No saved job details. Export this exact attempt.
+Run 86001003, attempt 1: Workflow conclusion is 'failure'. Use a successful attempt.
+```
+
+Use the numeric `workflowDatabaseId` from the list. Dates are inclusive and use the run's creation date in UTC. Each included row keeps `headSha`, the original run and attempt IDs, and the job details. The rows for each commit stay together. Use `--format markdown` to paste the exclusions into a ticket.
+
+Choose a commit and its matching workflow YAML when preparing jobs. Check the draft dependency map against that revision.
+
+```sh
+gatecurve prepare-runs build/release-runs.jsonl \
+  --head-sha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  --workflow examples/release-attempts/release.yml --output-dir build/release-attempts
+```
+
+With `--head-sha`, cache records for other commit groups in the collected JSONL are skipped. Remove cache records for attempts excluded from the JSONL first.
+
+Optional download with an authenticated GitHub CLI. Replace `OWNER/REPO` and the workflow name, then save details for each `RUN_ID` and each attempt `N` from 1 through its listed `attempt`. Start with a new details file for each download. If the list reaches 1,000 rows, use shorter date windows and combine the lists.
+
+```sh
+gh run list --repo OWNER/REPO --all --workflow release.yml --created '2026-11-01..2026-11-30' \
+  --limit 1000 --json databaseId,attempt,headSha,workflowDatabaseId,createdAt,status,conclusion,url \
+  --jq '.[]' > list.jsonl
+gh run view RUN_ID --repo OWNER/REPO --attempt N \
+  --json databaseId,attempt,headSha,workflowDatabaseId,status,conclusion,url,jobs \
+  --jq . >> details.jsonl
+```
+
+[GitHub CLI run list](https://cli.github.com/manual/gh_run_list) and [run view](https://cli.github.com/manual/gh_run_view) document the export fields.
+
 ## Replay archived CI runs
 
 - [Reproduce the Black run offline](../examples/real-actions/README.md#reproduce-offline).

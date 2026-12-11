@@ -9,10 +9,12 @@ from html import escape
 from io import StringIO
 from statistics import median
 
+from . import __version__
 from .core import Job, Workflow, _DependencyCycle, _scalar_makespan
 from .csv_input import _check_encoding, _error, _export_rows, _milliseconds, _rows
 from .formats import read_json
 from .report import format_seconds
+from .run_schedule import gate_time
 
 
 _HEADERS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc", "wall_seconds")
@@ -91,7 +93,22 @@ def _topology(path, gate):
     for job in reversed(workflow._ordered):
         if job.id in required:
             required.update(job.needs)
-    return ids, names, tuple(job for job in workflow.jobs if job.id in required)
+    return ids, names, workflow, tuple(job for job in workflow.jobs if job.id in required)
+
+
+def _parallel_pools(path, job_ids, limits):
+    pools = {}
+    for pool, (limit, job_names) in enumerate(limits):
+        if type(limit) is not int or limit < 1 or not job_names:
+            raise ValueError("--max-parallel needs a positive whole number and at least one job name.")
+        for name in job_names:
+            if name not in job_ids:
+                raise ValueError(f"{path}: --max-parallel job {name!r} is missing. Use an exact job name.")
+            job = job_ids[name]
+            if job in pools:
+                raise ValueError(f"--max-parallel repeats job {name!r}. List each job in only one group.")
+            pools[job] = pool
+    return pools
 
 
 def _timestamp(path, line, column, text):
@@ -171,8 +188,10 @@ def _read_attempts(path, job_ids, cache_job):
     return attempts
 
 
-def compare_runs(path, needs_path, gate, scenarios, cache_job):
-    job_ids, names, gate_jobs = _topology(needs_path, gate)
+def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limits=()):
+    job_ids, names, topology, gate_jobs = _topology(needs_path, gate)
+    pools = _parallel_pools(needs_path, job_ids, parallel_limits)
+    limits = [limit for limit, _ in parallel_limits]
     for scenario in scenarios:
         for name in scenario.targets:
             if name not in job_ids:
@@ -185,15 +204,30 @@ def compare_runs(path, needs_path, gate, scenarios, cache_job):
         start = min(timing.start for timing in timings.values())
         finish = timings[gate].finish
         observed_ms = Fraction((finish - start) // timedelta(microseconds=1), 1000)
-        workflows = [Workflow(tuple(
-                Job(job.id, timings[names[job.id]].duration_ms, job.needs, names[job.id] in target_names)
-                for job in gate_jobs
-        )) for target_names in targets]
-        baseline = Fraction(_scalar_makespan(workflows[0], Fraction(1)))
-        projections = tuple(
-            Fraction(_scalar_makespan(workflow, scenario.retained), scenario.retained.denominator)
-            for workflow, scenario in zip(workflows, scenarios)
-        )
+        if limits:
+            duration_ms = {job_ids[name]: timing.duration_ms for name, timing in timings.items()}
+            start_order = {job_ids[name]: (timing.start, name) for name, timing in timings.items()}
+            baseline = Fraction(gate_time(topology, job_ids[gate], duration_ms, start_order, pools, limits))
+            projected_times = []
+            for scenario, target_names in zip(scenarios, targets):
+                retained = scenario.retained
+                durations = {
+                    job: duration * (retained.numerator if names[job] in target_names else retained.denominator)
+                    for job, duration in duration_ms.items()
+                }
+                finish_ms = gate_time(topology, job_ids[gate], durations, start_order, pools, limits)
+                projected_times.append(Fraction(finish_ms, retained.denominator))
+            projections = tuple(projected_times)
+        else:
+            workflows = [Workflow(tuple(
+                    Job(job.id, timings[names[job.id]].duration_ms, job.needs, names[job.id] in target_names)
+                    for job in gate_jobs
+            )) for target_names in targets]
+            baseline = Fraction(_scalar_makespan(workflows[0], Fraction(1)))
+            projections = tuple(
+                Fraction(_scalar_makespan(workflow, scenario.retained), scenario.retained.denominator)
+                for workflow, scenario in zip(workflows, scenarios)
+            )
         cache_hit = timings[cache_job].cache_hit if cache_job is not None else ""
         urls = {timing.run_url for timing in timings.values() if timing.run_url}
         run_url = next(iter(urls)) if len(urls) == 1 else ""
@@ -211,7 +245,7 @@ def _utc(date):
     return date.isoformat().replace("+00:00", "Z")
 
 
-def csv_text(runs, gate, scenarios):
+def csv_text(runs, gate, scenarios, *, limited=False):
     def label(text):
         # Keep labels as text when a spreadsheet would read them as formulas.
         return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
@@ -221,13 +255,27 @@ def csv_text(runs, gate, scenarios):
         "Workflow name": any(run.workflow_name for run in runs),
         "Cache hit": any(run.cache_hit for run in runs),
     }
+    output = StringIO(newline="")
+    output.write("\ufeff")
+    writer = csv.writer(output)
+    if limited:
+        columns = ["Run ID", "Run attempt", "Run URL", "Cache hit", "Lower gate time",
+                   "Observed gate time (s)", "Modeled baseline (s)"]
+        columns.extend(f"Scenario {scenario.name} gate time (s)" for scenario in scenarios)
+        indices = [index for index, name in enumerate(columns) if optional.get(name, True)]
+        writer.writerow([columns[index] for index in indices])
+        for run in runs:
+            first, second = run.projected
+            choice = "Tie" if first == second else label(scenarios[int(second < first)].name)
+            row = [*run.key, label(run.run_url), run.cache_hit, choice,
+                   _seconds_cell(run.observed), _seconds_cell(run.baseline), *map(_seconds_cell, run.projected)]
+            writer.writerow([row[index] for index in indices])
+        return output.getvalue()
+
     columns = list(_CSV_COLUMNS)
     for scenario in scenarios:
         columns.extend((f"Scenario {scenario.name} gate time (s)", f"Scenario {scenario.name} saving (s)"))
     indices = [index for index, name in enumerate(columns) if optional.get(name, True)]
-    output = StringIO(newline="")
-    output.write("\ufeff")
-    writer = csv.writer(output)
     writer.writerow([columns[index] for index in indices])
     for run in runs:
         row = [*run.key, label(run.run_url), label(run.workflow_name), label(gate), _utc(run.first_start), _utc(run.gate_finish),
@@ -242,7 +290,7 @@ def _p90(values):
     return sorted(values)[(9 * len(values) + 9) // 10 - 1]
 
 
-def summary(runs, gate, scenarios, cache_job, *, markdown):
+def summary(runs, gate, scenarios, cache_job, *, markdown, parallel_limits=(), inputs=()):
     def label(text):
         single_line = " ".join(text.splitlines())
         return escape(single_line) if markdown else single_line
@@ -251,7 +299,7 @@ def summary(runs, gate, scenarios, cache_job, *, markdown):
         return "| " + " | ".join(str(cell).replace("|", r"\|") for cell in cells) + " |"
 
     def seconds(value):
-        return format_seconds(value)[:-2]
+        return ("-" if value < 0 else "") + format_seconds(abs(value))[:-2]
 
     baseline = [run.baseline for run in runs]
     observed = [run.observed for run in runs]
@@ -262,7 +310,10 @@ def summary(runs, gate, scenarios, cache_job, *, markdown):
     winner = p90s.index(min(p90s))
     best = p90s[winner]
     change = f"down {format_seconds(baseline_p90 - best)} from {format_seconds(baseline_p90)}"
-    if p90s[0] == p90s[1]:
+    if parallel_limits and best >= baseline_p90:
+        conclusion = (f"Neither scenario lowers the modeled P90 for {label(gate)} "
+                      f"(baseline {format_seconds(baseline_p90)}, best scenario {format_seconds(best)}).")
+    elif p90s[0] == p90s[1]:
         conclusion = f"Both scenarios have a modeled P90 of {format_seconds(best)} for {label(gate)} ({change})."
     else:
         conclusion = f"Lower modeled P90 for {label(gate)}: {label(scenarios[winner].name)} at {format_seconds(best)} ({change})."
@@ -271,23 +322,48 @@ def summary(runs, gate, scenarios, cache_job, *, markdown):
     count = len(runs)
     unit = "attempt" if count == 1 else "attempts"
     scope = f"Compared {count:,} {unit} from {first_start} to {last_finish}."
-    if not markdown:
+    if not markdown and not parallel_limits:
         return f"{conclusion}\n{scope}"
 
     lines = [conclusion, "", scope, "",
-             "Observed gate time runs from the first job start to the gate finish. It includes intervening waits.",
-             "Modeled times use job durations and dependencies and assume no runner queue. "
-             "All times and savings are in seconds. P50 is the median. P90 uses nearest rank.",
-             ""]
+             "Observed gate time runs from the first job start to the gate finish. It includes intervening waits."]
+    if parallel_limits:
+        source_names = ", ".join(label(path.name) for path in inputs)
+        lines.extend((
+            f"Inputs: {source_names}. Gatecurve {__version__}. All times are in seconds. P90 uses nearest rank.",
+            "Jobs start when dependencies and a slot in their own group are ready. "
+            "Ready jobs in a group take slots by recorded start time, then by job name. "
+            "Slots free at the same time are counted together. Jobs outside these groups have unlimited slots.",
+            "",
+        ))
+        for limit, job_names in parallel_limits:
+            lines.append(f"- At most {limit} in parallel: {', '.join(map(label, job_names))}.")
+    else:
+        lines.append("Modeled times use job durations and dependencies and assume no runner queue. "
+                     "All times and savings are in seconds. P50 is the median. P90 uses nearest rank.")
+    lines.append("")
     for scenario in scenarios:
         lines.append(f"- {label(scenario.name)} at {scenario.speedup}x: {', '.join(map(label, scenario.targets))}.")
-    lines.extend(("", table_row("Gate time", "P50", "P90", "Median saving per attempt",
-                                "P90 drop", "Attempts with no saving"), table_row(*(["---"] * 6)),
-                  table_row("Observed gate time", seconds(median(observed)), seconds(_p90(observed)), "", "", ""),
-                  table_row("Modeled baseline", seconds(median(baseline)), seconds(baseline_p90), "", "", "")))
-    for scenario, values, saved, p90 in zip(scenarios, projected, savings, p90s):
-        lines.append(table_row(label(scenario.name), seconds(median(values)), seconds(p90), seconds(median(saved)),
-                               seconds(baseline_p90 - p90), saved.count(0)))
+    if not markdown:
+        lines.extend(("", f"Observed P90: {format_seconds(_p90(observed))}.",
+                      f"Modeled baseline P90: {format_seconds(baseline_p90)}."))
+        for scenario, p90 in zip(scenarios, p90s):
+            lines.append(f"{label(scenario.name)} P90: {format_seconds(p90)}.")
+        return "\n".join(lines)
+    if parallel_limits:
+        lines.extend(("", table_row("Gate time", "P90", "P90 drop"), table_row("---", "---", "---"),
+                      table_row("Observed gate time", seconds(_p90(observed)), ""),
+                      table_row("Modeled baseline", seconds(baseline_p90), "")))
+        for scenario, p90 in zip(scenarios, p90s):
+            lines.append(table_row(label(scenario.name), seconds(p90), seconds(baseline_p90 - p90)))
+    else:
+        lines.extend(("", table_row("Gate time", "P50", "P90", "Median saving per attempt",
+                                    "P90 drop", "Attempts with no saving"), table_row(*(["---"] * 6)),
+                      table_row("Observed gate time", seconds(median(observed)), seconds(_p90(observed)), "", "", ""),
+                      table_row("Modeled baseline", seconds(median(baseline)), seconds(baseline_p90), "", "", "")))
+        for scenario, values, saved, p90 in zip(scenarios, projected, savings, p90s):
+            lines.append(table_row(label(scenario.name), seconds(median(values)), seconds(p90), seconds(median(saved)),
+                                   seconds(baseline_p90 - p90), saved.count(0)))
 
     if cache_job is not None:
         lines.extend(("", f"Median saving per attempt by recorded cache hit for {label(cache_job)}.", "",

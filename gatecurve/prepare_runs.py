@@ -8,7 +8,7 @@ from datetime import timedelta
 from io import StringIO
 from urllib.parse import urlsplit, urlunsplit
 
-from .actions_capture import read_workflow_yaml
+from .actions_capture import _COMMIT, read_workflow_yaml
 from .actions_topology import infer_draft_plan
 from .compare_runs import _POSITIVE_INTEGER, _seconds_cell, _timestamp, _utc
 from .core import _MAX_DURATION_MS
@@ -97,8 +97,8 @@ def _read_jobs(path, line, jobs):
     return timings
 
 
-def _read_runs(path):
-    attempts = {}
+def _jsonl_objects(path, *, jq_filter="."):
+    repair = f"use one JSON object per line. Export with --jq {jq_filter}"
     with path.open("rb") as stream:
         for line, raw in enumerate(stream, 1):
             try:
@@ -110,22 +110,52 @@ def _read_runs(path):
             try:
                 payload = json.loads(record)
             except json.JSONDecodeError as exc:
-                raise _error(path, line, exc.colno, "use one JSON object per line. Export with --jq .") from exc
+                raise _error(path, line, exc.colno, repair) from exc
             if not isinstance(payload, dict):
-                raise _error(path, line, 1, "use one JSON object per line. Export with --jq .")
-            run_id = _positive_id(path, line, "databaseId", payload.get("databaseId"))
-            attempt = _positive_id(path, line, "attempt", payload.get("attempt"))
-            key = run_id, attempt
-            if key in attempts:
-                raise _error(path, line, "attempt",
-                             f"run {run_id} attempt {attempt} first appeared on line {attempts[key].line}. Include it only once.")
-            if payload.get("conclusion", "success") != "success":
-                raise _error(path, line, "conclusion", "include only complete successful attempts. Remove this entire attempt.")
-            url = _attempt_url(path, line, payload.get("url"), run_id, attempt)
-            attempts[key] = _Attempt(line, url, _read_jobs(path, line, payload.get("jobs")))
+                raise _error(path, line, 1, repair)
+            yield line, payload
+
+
+def _head_sha(path, line, value):
+    if not isinstance(value, str) or not _COMMIT.fullmatch(value.lower()):
+        raise _error(path, line, "headSha", "use a full 40-digit GitHub commit SHA. Export headSha with gh.")
+    return value.lower()
+
+
+def _read_runs(path, head_sha=None):
+    if head_sha is not None:
+        if not _COMMIT.fullmatch(head_sha.lower()):
+            raise ValueError("--head-sha needs a full 40-digit GitHub commit SHA from the export.")
+        head_sha = head_sha.lower()
+    attempts = {}
+    commits = set()
+    first_lines = {}
+    other_attempts = set()
+    for line, payload in _jsonl_objects(path):
+        commit = _head_sha(path, line, payload["headSha"]) if "headSha" in payload else None
+        run_id = _positive_id(path, line, "databaseId", payload.get("databaseId"))
+        attempt = _positive_id(path, line, "attempt", payload.get("attempt"))
+        key = run_id, attempt
+        if key in first_lines:
+            raise _error(path, line, "attempt",
+                         f"run {run_id} attempt {attempt} first appeared on line {first_lines[key]}. Include it only once.")
+        first_lines[key] = line
+        if head_sha is not None and head_sha != commit:
+            other_attempts.add((str(run_id), str(attempt)))
+            continue
+        commits.add(commit)
+        if len(commits) > 1:
+            raise _error(path, line, "headSha", "the export mixes commit groups or rows without a commit. "
+                         "Use --head-sha and the matching workflow YAML for one commit at a time.")
+        if payload.get("conclusion", "success") != "success":
+            raise _error(path, line, "conclusion", "include only complete successful attempts. Remove this entire attempt.")
+        url = _attempt_url(path, line, payload.get("url"), run_id, attempt)
+        attempts[key] = _Attempt(line, url, _read_jobs(path, line, payload.get("jobs")))
     if not attempts:
+        if head_sha is not None:
+            raise _error(path, 1, "headSha", f"no attempts match {head_sha}. Choose a commit SHA from the export.")
         raise _error(path, 1, "databaseId", "add at least one complete run attempt to the JSONL file.")
-    return attempts
+    return attempts, other_attempts
 
 
 def _draft_needs(path, run_path, attempts):
@@ -162,7 +192,7 @@ def _draft_needs(path, run_path, attempts):
     return needs
 
 
-def _read_cache(path, jobs):
+def _read_cache(path, jobs, other_attempts):
     cache = {}
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
         rows = _rows(stream, path)
@@ -181,6 +211,8 @@ def _read_cache(path, jobs):
             for column in ("run_id", "run_attempt"):
                 if _POSITIVE_INTEGER.fullmatch(row[column]) is None:
                     raise _error(path, line, column, "enter a positive whole number without commas.")
+            if key[:2] in other_attempts:
+                continue
             if key not in jobs:
                 raise _error(path, line, "job_name", "the run ID, attempt and job name must match a job in the JSONL file.")
             if key in cache:
@@ -192,15 +224,15 @@ def _read_cache(path, jobs):
     return cache
 
 
-def prepare_runs(runs_path, workflow_path, cache_path):
-    attempts = _read_runs(runs_path)
+def prepare_runs(runs_path, workflow_path, cache_path, *, head_sha=None):
+    attempts, other_attempts = _read_runs(runs_path, head_sha)
     needs = _draft_needs(workflow_path, runs_path, attempts)
     rows = [
         (str(run_id), str(attempt), name, job.start, job.finish, _seconds_cell(job.duration_ms), job.id, record.url)
         for (run_id, attempt), record in attempts.items()
         for name, job in record.jobs.items()
     ]
-    cache = _read_cache(cache_path, {row[:3] for row in rows}) if cache_path is not None else {}
+    cache = _read_cache(cache_path, {row[:3] for row in rows}, other_attempts) if cache_path is not None else {}
     include_cache = any(cache.values())
     include_url = any(row[-1] for row in rows)
     output = StringIO(newline="")

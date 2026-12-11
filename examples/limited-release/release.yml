@@ -1,0 +1,56 @@
+# Synthetic example for a monthly container release review.
+name: Synthetic limited release
+on: workflow_dispatch
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Prepare release inputs"
+
+  image-amd64:
+    name: Build image (amd64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build amd64 image"
+
+  image-arm64:
+    name: Build image (arm64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build arm64 image"
+
+  check-image:
+    name: Check image
+    needs: image-amd64
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Check the amd64 image"
+
+  integration:
+    name: Integration (${{ matrix.shard }}/4)
+    needs: prepare
+    strategy:
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Run integration shard"
+
+  package-smoke:
+    name: Package smoke
+    needs: integration
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Test package"
+
+  promote:
+    name: Promote gate
+    needs: [check-image, image-arm64, package-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Check promotion requirements"
