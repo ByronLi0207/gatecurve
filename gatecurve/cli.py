@@ -120,7 +120,8 @@ def _compare_runs(arguments):
     limits = limits or definition[1]
     ambiguous_dates = []
     runs = compare_runs(*inputs, gate, scenarios, cache_job, parallel_limits=limits, definition=definition,
-                        ambiguous_dates=ambiguous_dates, runtime_from_timestamps=arguments.runtime_from_timestamps)
+                        ambiguous_dates=ambiguous_dates, runtime_from_timestamps=arguments.runtime_from_timestamps,
+                        day_first=arguments.day_first)
     markdown = arguments.format == "markdown"
     date_note = ""
     if ambiguous_dates:
@@ -233,6 +234,17 @@ def _prepare_runs(arguments):
     print(f"Saved draft dependencies: {dependencies}")
     names = ", ".join(path.name for path in inputs)
     print(f"Inputs: {names}. Gatecurve {__version__}. Timestamps are UTC. Durations are in seconds.")
+
+
+def _read_workflow(path: Path, *, decimal_comma=False, selected_columns=None) -> Workflow:
+    if path.suffix.casefold() == ".csv":
+        return read_workflow_csv(path, selected_columns=selected_columns, decimal_comma=decimal_comma)
+    if decimal_comma:
+        raise ValueError("--decimal-comma-csv requires a .csv timing file")
+    try:
+        return parse_workflow(read_json(path))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
 
 
 def _finish_at_workflow(workflow: Workflow, job_id: str, source: Path) -> Workflow:
@@ -441,6 +453,8 @@ def _parser():
     compare.add_argument("--needs", type=Path, required=True, help="JSON dependencies and any saved matrix limits")
     compare.add_argument("--runtime-from-timestamps", action="store_true",
                          help="use completion minus start as runtime when the CSV has no runtime column")
+    compare.add_argument("--day-first", action="store_true",
+                         help="read slash dates with the year last as DD/MM/YYYY UTC")
     _add_comparison_options(compare)
 
     monthly = commands.add_parser("compare-monthly", help="compare speedups across commits with matching workflow settings")
@@ -503,10 +517,16 @@ def _parser():
     gitlab.add_argument("--output", type=Path, required=True, help="write a workflow JSON file")
 
     check = commands.add_parser("verify", help="check a certificate against its input workflow")
-    check.add_argument("workflow", type=Path, nargs="?")
+    check.add_argument("workflow", type=Path, nargs="?", help="workflow JSON or original job timing CSV")
     check.add_argument("certificate", type=Path, nargs="?")
     check.add_argument("--output-dir", type=Path, help="verify the latest calculation saved with --details")
     check.add_argument("--check-report", action="store_true", help="also check report.html against that saved calculation")
+    check.add_argument(
+        "--finish-at", metavar="JOB", action=_StoreOnce, help="use the original analysis gate with an input workflow",
+    )
+    check.add_argument(
+        "--decimal-comma-csv", action="store_true", help="read a semicolon-delimited timing CSV with decimal commas",
+    )
     return parser
 
 
@@ -612,6 +632,8 @@ def main(argv=None) -> int:
             if snapshot is not None:
                 if workflow_path is not None or certificate_path is not None:
                     raise ValueError("choose either --output-dir or the workflow and certificate paths")
+                if arguments.finish_at is not None or arguments.decimal_comma_csv:
+                    raise ValueError("--finish-at and --decimal-comma-csv require explicit workflow and certificate paths")
                 pointer = snapshot / CURRENT
                 if not pointer.exists() and not pointer.is_symlink():
                     raise ValueError(f"no saved calculation in {snapshot}. Run analyze or demo with --details")
@@ -619,7 +641,9 @@ def main(argv=None) -> int:
                 workflow_path, certificate_path = generation / "workflow.json", generation / "certificate.json"
             if workflow_path is None or certificate_path is None:
                 raise ValueError("provide --output-dir or both workflow and certificate paths")
-            workflow = parse_workflow(read_json(workflow_path))
+            workflow = _read_workflow(workflow_path, decimal_comma=arguments.decimal_comma_csv)
+            if arguments.finish_at is not None:
+                workflow = _finish_at_workflow(workflow, arguments.finish_at, workflow_path)
             segments = verify_certificate(workflow, read_json(certificate_path))
             if arguments.check_report:
                 report_path = snapshot / "report.html"
@@ -634,17 +658,9 @@ def main(argv=None) -> int:
                 raise ValueError("report title must contain 1 to 120 characters")
             workflow_path = arguments.workflow
             selected_columns = {}
-            if workflow_path.suffix.casefold() == ".csv":
-                workflow = read_workflow_csv(
-                    workflow_path, selected_columns=selected_columns, decimal_comma=arguments.decimal_comma_csv,
-                )
-            else:
-                if arguments.decimal_comma_csv:
-                    raise ValueError("--decimal-comma-csv requires a .csv timing file")
-                try:
-                    workflow = parse_workflow(read_json(workflow_path))
-                except ValueError as exc:
-                    raise ValueError(f"{workflow_path}: {exc}") from exc
+            workflow = _read_workflow(
+                workflow_path, selected_columns=selected_columns, decimal_comma=arguments.decimal_comma_csv,
+            )
             inputs = [workflow_path]
             metadata = None
             if arguments.provenance is not None:

@@ -52,23 +52,45 @@ def read_workflow_yaml(data: bytes, *, actions_scalars=False) -> object:
     if actions_scalars:
         # Actions uses YAML 1.2 spellings. In particular, `on` and `off` are strings.
         prefix = "tag:yaml.org,2002:"
-        replaced = {prefix + kind for kind in ("bool", "timestamp", "int", "float")}
+        scalar_types = {
+            "bool": (re.compile(r"^(true|True|TRUE|false|False|FALSE)$"), "tTfF", "Boolean (true or false)"),
+            "int": (re.compile(r"^[-+]?([0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"), "-+0123456789", "integer"),
+            "float": (
+                re.compile(
+                    r"^[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$"
+                    r"|^[-+]?\.(?:inf|Inf|INF)$|^[-+]?\.(?:nan|NaN|NAN)$"
+                ),
+                "-+0123456789.",
+                "floating-point number",
+            ),
+        }
+        replaced = {prefix + kind for kind in (*scalar_types, "timestamp")}
         UniqueKeysLoader.yaml_implicit_resolvers = {
             char: [(tag, pattern) for tag, pattern in rules if tag not in replaced]
             for char, rules in yaml.SafeLoader.yaml_implicit_resolvers.items()
         }
-        UniqueKeysLoader.add_implicit_resolver(prefix + "bool", re.compile(r"^(true|True|TRUE|false|False|FALSE)$"), "tTfF")
-        UniqueKeysLoader.add_implicit_resolver(prefix + "int", re.compile(r"^[-+]?([0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"), "-+0123456789")
-        UniqueKeysLoader.add_implicit_resolver(prefix + "float", re.compile(
-            r"^[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$"
-            r"|^[-+]?\.(?:inf|Inf|INF)$|^\.(?:nan|NaN|NAN)$"), "-+0123456789.")
 
-        def decimal_integer(loader, node):
+        def construct_actions_scalar(loader, node):
             text = loader.construct_scalar(node)
-            base = {"0o": 8, "0x": 16}.get(text.lstrip("-+")[:2], 10)
-            return int(text, base)
+            kind = node.tag.removeprefix(prefix)
+            pattern, _, description = scalar_types[kind]
+            # Explicit tags bypass implicit resolution, so validate them here too.
+            if pattern.fullmatch(text) is None:
+                mark = node.start_mark
+                raise ValueError(
+                    f"workflow YAML at line {mark.line + 1}, column {mark.column + 1}: "
+                    f"expected a valid {description} for !!{kind}."
+                )
+            if kind == "bool":
+                return text.lower() == "true"
+            if kind == "int":
+                base = {"0o": 8, "0x": 16}.get(text.lstrip("-+")[:2], 10)
+                return int(text, base)
+            return loader.construct_yaml_float(node)
 
-        UniqueKeysLoader.add_constructor(prefix + "int", decimal_integer)
+        for kind, (pattern, initials, _) in scalar_types.items():
+            UniqueKeysLoader.add_implicit_resolver(prefix + kind, pattern, initials)
+            UniqueKeysLoader.add_constructor(prefix + kind, construct_actions_scalar)
 
     try:
         return yaml.load(data, Loader=UniqueKeysLoader)

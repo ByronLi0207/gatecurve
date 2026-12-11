@@ -179,7 +179,7 @@ def _draft_needs(
     ]
     try:
         if workflow is None:
-            workflow = read_workflow_yaml(path.read_bytes())
+            workflow = read_workflow_yaml(path.read_bytes(), actions_scalars=True)
         plan, warnings, limits = infer_workflow_topology(
             workflow, {"jobs": rows, "total_count": len(rows)}, require_parallel_limits=require_parallel_limits,
             parallel_limit_warnings=parallel_limit_warnings,

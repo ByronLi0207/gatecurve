@@ -124,6 +124,94 @@ def test_prepare_runs_feeds_compare_runs_with_original_keys_and_times(monthly, t
     assert float(first["Scenario Shards gate time (s)"]) == pytest.approx(12 + 1250.25 + 6)
 
 
+def test_prepare_runs_keeps_actions_on_and_off_matrix_labels(monthly, tmp_path, capsys):
+    runs, workflow, _, output, args, records = monthly
+    yaml = workflow.read_text(encoding="utf-8")
+    workflow.write_text(
+        yaml.replace("Integration (${{ matrix.shard }}/2)", "Playback ${{ matrix.shard }}")
+        .replace("shard: [1, 2]", "shard: [on, off]"),
+        encoding="utf-8",
+    )
+    labels = {"Integration (1/2)": "Playback on", "Integration (2/2)": "Playback off"}
+    for attempt in records:
+        for job in attempt["jobs"]:
+            job["name"] = labels.get(job["name"], job["name"])
+    runs.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+
+    assert main(args) == 0
+    needs_path = output / "release-needs.json"
+    needs = json.loads(needs_path.read_text(encoding="utf-8"))
+    assert needs["Playback on"] == needs["Playback off"] == ["Setup"]
+    assert needs["Promote gate"] == ["Build image", "Playback on", "Playback off"]
+    assert main([
+        "compare-runs", str(output / "jobs.csv"),
+        "--needs", str(needs_path), "--finish-at", "Promote gate",
+        "--scenario", "Cache", "1.5", "Build image",
+        "--scenario", "Captions", "2", "Playback on",
+        "--output", str(tmp_path / "weekly.csv"),
+    ]) == 0
+    assert "Lower modeled P90 for Promote gate: Cache at 918 s" in capsys.readouterr().out
+
+
+def test_prepare_runs_keeps_exact_actions_matrix_labels_with_bom_and_crlf(monthly):
+    runs, workflow, _, output, _, records = monthly
+    yaml = workflow.read_text(encoding="utf-8")
+    values = "[on, !!bool false, 010, '010', Caf\u00e9, '1,25']"
+    workflow.write_bytes(
+        yaml.replace("shard: [1, 2]", f"shard: {values}").replace("\n", "\r\n").encode("utf-8-sig")
+    )
+    attempt = records[0]
+    setup, image, first_shard, _, gate = attempt["jobs"]
+    names = [f"Integration ({value}/2)" for value in ("on", "false", "10", "010", "Caf\u00e9", "1,25")]
+    shards = [
+        dict(first_shard, databaseId=200 + index, name=name)
+        for index, name in enumerate(names)
+    ]
+    attempt["jobs"] = [setup, image, *shards, gate]
+    runs.write_bytes((json.dumps(attempt, ensure_ascii=False) + "\r\n").encode("utf-8-sig"))
+
+    assert main([
+        "prepare-runs", str(runs), "--workflow", str(workflow), "--output-dir", str(output),
+    ]) == 0
+    needs = json.loads((output / "release-needs.json").read_text(encoding="utf-8"))
+    assert needs["Promote gate"] == ["Build image", *names]
+    assert all(needs[name] == ["Setup"] for name in names)
+    with (output / "jobs.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert [row["job_name"] for row in csv.DictReader(stream)] == ["Setup", "Build image", *names, "Promote gate"]
+
+
+@pytest.mark.parametrize(("shards", "archived_label", "diagnostic"), [
+    ("[on, null]", "false", "expected literal scalar matrix values"),
+    ("[on, false, 'false']", "false", "ambiguous display name 'Integration (false/2)'"),
+    ("[on, !!bool off]", "false", "Boolean (true or false)"),
+    ("[on, !!bool auto]", "false", "Boolean (true or false)"),
+    ("[on, !!int 1_0]", "10", "integer"),
+    ("[on, !!int '1,25']", "10", "integer"),
+    ("[on, !!float '']", "10", "floating-point number"),
+])
+def test_prepare_runs_rejects_invalid_actions_matrix_input(monthly, capsys, shards, archived_label, diagnostic):
+    runs, workflow, _, output, _, records = monthly
+    yaml = workflow.read_text(encoding="utf-8")
+    valid_yaml = yaml.replace("shard: [1, 2]", f"shard: [on, '{archived_label}']")
+    workflow.write_text(valid_yaml, encoding="utf-8")
+    attempt = records[0]
+    attempt["jobs"][2]["name"] = "Integration (on/2)"
+    attempt["jobs"][3]["name"] = f"Integration ({archived_label}/2)"
+    runs.write_text(json.dumps(attempt), encoding="utf-8")
+    args = ["prepare-runs", str(runs), "--workflow", str(workflow), "--output-dir", str(output)]
+    assert main(args) == 0
+    before = {path: path.read_bytes() for path in output.iterdir()}
+    capsys.readouterr()
+
+    workflow.write_text(yaml.replace("shard: [1, 2]", f"shard: {shards}"), encoding="utf-8")
+    assert main(args) == 2
+    stderr = capsys.readouterr().err
+    assert str(workflow) in stderr and diagnostic in stderr
+    if "!!" in shards:
+        assert "workflow YAML at line " in stderr and "column " in stderr
+    assert {path: path.read_bytes() for path in output.iterdir()} == before
+
+
 @pytest.mark.parametrize(("value", "known"), [
     ("1", True), ("'1'", True), ("${{ fromJSON('1') }}", True), ("${{ inputs.slots }}", False), ("true", False),
 ])

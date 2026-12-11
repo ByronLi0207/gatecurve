@@ -73,6 +73,19 @@ Verified the report at out/report.html.
 
 Verification checks the declared job graph. With `--check-report` it also checks `out/report.html` against the last result saved with `--details`. Verification exits with status `2` if a saved result is missing or the requested check fails. See [the calculation and saved files](#read-a-published-snapshot).
 
+To verify against an original timing CSV, pass the CSV and saved certificate as paths. Repeat the analysis options for the CSV format and for any gate whose job and prerequisites the certificate covers, as in this [decimal-comma example](usage.md#analyze-a-timing-spreadsheet).
+
+```sh
+gatecurve analyze timings.csv --decimal-comma-csv --finish-at sign --details --output-dir audit > analysis.txt
+certificate=$(sed -n 's/^Saved certificate: //p' analysis.txt)
+gatecurve verify timings.csv "$certificate" --decimal-comma-csv --finish-at sign
+```
+
+```text
+Verified 2 speedup ranges for the declared workflow.
+Within each range, the same chain of jobs determines when the workflow finishes.
+```
+
 ## Read a published snapshot
 
 `demo` and `analyze` write `report.html` by default. Add `--details` to save the normalized workflow,

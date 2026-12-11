@@ -24,10 +24,13 @@ _CSV_COLUMNS = (
     "Cache hit", "Observed gate time (s)", "Modeled baseline (s)",
 )
 _POSITIVE_INTEGER = re.compile(r"[0-9]*[1-9][0-9]*")
-_EXCEL_DATES = (
+_MONTH_FIRST_DATES = (
     "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y %I:%M:%S %p", "%m/%d/%Y %I:%M %p",
-    "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
 )
+_DAY_FIRST_DATES = (
+    "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y %I:%M:%S %p", "%d/%m/%Y %I:%M %p",
+)
+_YEAR_FIRST_DATES = ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M")
 _CACHE_LABELS = {"true": "Yes", "1": "Yes", "false": "No", "0": "No", "": "Unknown"}
 
 
@@ -137,7 +140,7 @@ def _parallel_pools(path, job_ids, limits):
     return pools
 
 
-def _timestamp(path, line, column, text, *, ambiguous_dates=None):
+def _timestamp(path, line, column, text, *, ambiguous_dates=None, day_first=False):
     value = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
     # Python 3.9 expects ISO fractional seconds with exactly 3 or 6 digits.
     value = re.sub(r"(?<=\d\d:\d\d:\d\d)\.(\d{1,6})(?!\d)", lambda match: "." + match[1].ljust(6, "0"), value)
@@ -147,7 +150,8 @@ def _timestamp(path, line, column, text, *, ambiguous_dates=None):
             return date.replace(tzinfo=timezone.utc) if date.tzinfo is None else date.astimezone(timezone.utc)
         except (ValueError, OverflowError):
             pass
-    for pattern in _EXCEL_DATES:
+    slash_dates = _DAY_FIRST_DATES if day_first else _MONTH_FIRST_DATES
+    for pattern in (*slash_dates, *_YEAR_FIRST_DATES):
         try:
             date = datetime.strptime(text, pattern).replace(tzinfo=timezone.utc)
         except ValueError:
@@ -156,12 +160,15 @@ def _timestamp(path, line, column, text, *, ambiguous_dates=None):
                 and date.day <= 12 and date.day != date.month):
             ambiguous_dates.append((line, column))
         return date
+    iso_hint = "use an ISO timestamp like 2026-12-01T14:30:00Z or a "
+    if day_first:
+        raise _error(path, line, column, iso_hint + "day-first UTC date and time (DD/MM/YYYY HH:MM:SS).")
     raise _error(path, line, column,
-                 "use an ISO timestamp like 2026-12-01T14:30:00Z or a month-first UTC date and time (MM/DD/YYYY HH:MM:SS). "
+                 iso_hint + "month-first UTC date and time (MM/DD/YYYY HH:MM:SS). "
                  "Convert day-first spreadsheet dates (DD/MM/YYYY) to ISO before exporting.")
 
 
-def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None, runtime_from_timestamps=False):
+def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None, runtime_from_timestamps=False, day_first=False):
     attempts = {}
     first_lines = {}
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as stream:
@@ -227,8 +234,10 @@ def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None, runtime_fr
                     duration = _milliseconds(runtime)
                 except ValueError as exc:
                     raise _error(path, line, "wall_seconds", str(exc)) from exc
-            start = _timestamp(path, line, "started_at_utc", row["started_at_utc"], ambiguous_dates=ambiguous_dates)
-            finish = _timestamp(path, line, "completed_at_utc", row["completed_at_utc"], ambiguous_dates=ambiguous_dates)
+            start = _timestamp(path, line, "started_at_utc", row["started_at_utc"],
+                               ambiguous_dates=ambiguous_dates, day_first=day_first)
+            finish = _timestamp(path, line, "completed_at_utc", row["completed_at_utc"],
+                                ambiguous_dates=ambiguous_dates, day_first=day_first)
             if finish < start:
                 raise _error(path, line, "completed_at_utc", "enter a completion at or after this job's start")
             if derive_runtime:
@@ -255,12 +264,13 @@ def _read_attempts(path, job_ids, cache_job, *, ambiguous_dates=None, runtime_fr
 
 
 def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limits=None, definition=None,
-                 ambiguous_dates=None, runtime_from_timestamps=False):
+                 ambiguous_dates=None, runtime_from_timestamps=False, day_first=False):
     needs, inferred_limits = read_needs(needs_path) if definition is None else definition
     if parallel_limits is None:
         parallel_limits = inferred_limits
     return _compare_attempts(None, needs_path, needs, gate, scenarios, cache_job, parallel_limits, csv_path=path,
-                             ambiguous_dates=ambiguous_dates, runtime_from_timestamps=runtime_from_timestamps)
+                             ambiguous_dates=ambiguous_dates, runtime_from_timestamps=runtime_from_timestamps,
+                             day_first=day_first)
 
 
 def compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, *, parallel_limits=()):
@@ -268,7 +278,7 @@ def compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, *,
 
 
 def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, parallel_limits, *, csv_path=None,
-                      ambiguous_dates=None, runtime_from_timestamps=False):
+                      ambiguous_dates=None, runtime_from_timestamps=False, day_first=False):
     job_ids, names, topology, gate_jobs = _topology(needs_path, needs, gate)
     pools = _parallel_pools(needs_path, job_ids, parallel_limits)
     limits = [limit for limit, _ in parallel_limits]
@@ -280,7 +290,7 @@ def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, p
         raise ValueError(f"{needs_path}: cache job {cache_job!r} is missing. Use an exact job name for --cache-job.")
     if csv_path is not None:
         attempts = _read_attempts(csv_path, job_ids, cache_job, ambiguous_dates=ambiguous_dates,
-                                  runtime_from_timestamps=runtime_from_timestamps)
+                                  runtime_from_timestamps=runtime_from_timestamps, day_first=day_first)
     targets = [set(scenario.targets) for scenario in scenarios]
     runs = []
     for key, timings in attempts.items():

@@ -159,12 +159,31 @@ Use these columns in your job export.
 | --- | --- |
 | `run_id`, `run_attempt` | The positive integer identifiers from the export. Keep one row per job in each attempt. |
 | `job_name` | The exact name used in the JSON map. Each attempt must contain every job in the map. |
-| `started_at_utc`, `completed_at_utc` | Prefer ISO timestamps like `2026-12-01T14:30:00Z`. Times without an offset are UTC. Slash dates with the year last are read month first. The command warns if both date orders are possible. |
+| `started_at_utc`, `completed_at_utc` | Prefer ISO timestamps like `2026-12-01T14:30:00Z`. Times without an offset are UTC. By default, slash dates with the year last are read month first, with a warning if both orders are possible. |
 | `wall_seconds` | Recorded runtime in seconds, exact to the millisecond. `Wall Time (s)` works when `wall_seconds` is absent. Use a decimal point and quote grouped numbers such as `"1,250"`. Restore missing runtimes or omit the whole attempt. |
 | `cache_hit`, `workflow_name`, `conclusion` | Optional. With `--cache-job`, include `cache_hit` and enter `true`, `false`, or a blank for that job. If you include `conclusion`, use `success` for every row. |
 | `run_url` | Optional. Use the link to the exact run attempt. Leave this field blank on jobs without a link. Conflicting links leave the attempt without a URL. |
 
-For day-first Excel dates, format both UTC timestamp columns as `yyyy-mm-dd hh:mm:ss` before saving as CSV UTF-8. Header case and spaces can vary. Extra named columns, blank lines, and entirely empty trailing columns are allowed.
+Header case and spaces can vary. Extra named columns, blank lines, and entirely empty trailing columns are allowed.
+
+For a day-first spreadsheet export, add `--day-first` to read year-last slash dates as day/month/year in both timestamp columns. Use a single order for all year-last slash dates in the file. ISO and year-first dates still work.
+
+```sh
+cat > overnight.csv <<'CSV'
+run_id,run_attempt,job_name,started_at_utc,completed_at_utc,wall_seconds
+123,1,dispatch,11/12/2026 23:59:50,12/12/2026 00:00:30,40
+CSV
+echo '{"dispatch": []}' > overnight-needs.json
+gatecurve compare-runs overnight.csv --day-first \
+  --needs overnight-needs.json --finish-at dispatch \
+  --scenario Cache 2 dispatch --scenario Tune 1.25 dispatch \
+  --output overnight-result.csv --format markdown
+```
+
+```text
+Compared 1 attempt from 2026-12-11T23:59:50Z to 2026-12-12T00:00:30Z.
+| Observed gate time | 40 | 40 |  |  |  |
+```
 
 For example, a mobile release review row with `wall_seconds` of `228` and `Wall Time (s)` of `253` models Android compilation at 228 seconds.
 
@@ -217,6 +236,16 @@ Inputs: runs.jsonl, release.yml, cache.csv. Gatecurve 0.1.0. Timestamps are UTC.
 The CSV keeps the original run ID, attempt, job ID, and job name. A run link is kept for the exact attempt. Durations come from the start and finish timestamps. Open the UTF-8 CSV in Excel or pass it to `compare-runs`.
 
 Check the draft JSON against the workflow from the commits that ran. It uses exact display names and expands literal matrices and `needs` lists. All attempts must have the full set of successful jobs from the same graph. For reusable workflows or expression-based names that cannot be matched, prepare the job CSV and dependency map as shown in the previous section. Rerunning the preparation command replaces both generated files.
+
+An Actions matrix with `captions: [on, off]` and job name `Playback ${{ matrix.captions }}` keeps the unquoted labels as text and matches the archived jobs `Playback on` and `Playback off`. Run the following with the paths to your own archived playback attempts and their original workflow.
+
+```sh
+gatecurve prepare-runs inputs/playback-week.jsonl --workflow inputs/playback.yml --output-dir after
+```
+
+```text
+Prepared 48 job rows from 12 run attempts. Review the draft dependencies before comparing runs.
+```
 
 ```sh
 gatecurve compare-runs build/monthly-release/jobs.csv \

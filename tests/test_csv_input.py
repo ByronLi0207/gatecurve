@@ -1,4 +1,4 @@
-"""Exercise CSV workflow imports through the analyze command."""
+"""Exercise timing CSVs through the command line."""
 
 import json
 
@@ -8,6 +8,69 @@ from gatecurve.cli import main
 
 
 HEADER = "id,duration_s,needs,target\n"
+
+
+def test_verify_checks_a_certificate_against_the_original_gate_csv(tmp_path, capsys):
+    path = tmp_path / "signoff.csv"
+    path.write_text(
+        "id;duration_s;needs;target;queue_s\n"
+        "build;1.040,5;;true;7,5\n"
+        "signoff;12,5;build;false;\n"
+        "archive;1.800,0;signoff;false;\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "analysis"
+    options = ["--decimal-comma-csv", "--finish-at", "signoff"]
+    assert main(["analyze", str(path), "--details", "--output-dir", str(output), *options]) == 0
+    capsys.readouterr()
+    pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
+    certificate = output / pointer["generation"] / "certificate.json"
+
+    assert main(["verify", str(path), str(certificate), *options]) == 0
+    assert "Verified 1 speedup range for the declared workflow." in capsys.readouterr().out
+
+
+def test_verify_csv_checks_exact_queue_and_runtime_against_a_json_certificate(tmp_path, capsys):
+    reference = tmp_path / "reference.json"
+    reference.write_text('{"jobs":[{"id":"export","duration_ms":2501875,"target":true}]}', encoding="utf-8")
+    output = tmp_path / "analysis"
+    assert main(["analyze", str(reference), "--details", "--output-dir", str(output)]) == 0
+    capsys.readouterr()
+    pointer = json.loads((output / "current.json").read_text(encoding="utf-8"))
+    certificate = output / pointer["generation"] / "certificate.json"
+
+    path = tmp_path / "gate.CSV"
+    worksheet = (
+        "id;duration_s;needs;target;queue_s;Wait Time (s);Notes\r\n"
+        'export;2.501,875;;true;;1,234.5;"V\u00e9rifi\u00e9; pr\u00eat"'
+    )
+    path.write_bytes(worksheet.encode("utf-8-sig"))
+    command = ["verify", str(path), str(certificate), "--decimal-comma-csv", "--finish-at", "export"]
+    assert main(command) == 0
+    assert "Verified 1 speedup range" in capsys.readouterr().out
+
+    path.write_bytes(worksheet.replace("2.501,875", "2.501,876").encode("utf-8-sig"))
+    assert main(command) == 2
+    captured = capsys.readouterr()
+    assert "certificate workflow digest does not match the input" in captured.err
+    assert not captured.out
+
+
+@pytest.mark.parametrize(("worksheet", "options", "message"), [
+    ("id;duration_s;needs;target\nexport;2,501.875;;true", ["--decimal-comma-csv"],
+     "line 2, column 'duration_s': invalid duration"),
+    ("id,duration_s,needs,target,Wait Time (s),wait_s\nexport,2501.875,,true,0.25,9.75", [],
+     "line 1, column 'wait_s': ambiguous queue headers"),
+    ("id,duration_s,needs,target", [], "expected at least one job after the header"),
+], ids=["mixed-locale-number", "conflicting-aliases", "header-only"])
+def test_verify_csv_rejects_invalid_original_input(worksheet, options, message, tmp_path, capsys):
+    path = tmp_path / "gate.csv"
+    path.write_text(worksheet, encoding="utf-8")
+
+    assert main(["verify", str(path), str(tmp_path / "certificate.json"), *options]) == 2
+    captured = capsys.readouterr()
+    assert message in captured.err
+    assert not captured.out
 
 
 def test_analyze_reads_a_decimal_comma_csv_without_resaving(tmp_path, capsys):
