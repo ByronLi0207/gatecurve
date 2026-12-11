@@ -168,7 +168,9 @@ def _read_runs(path, head_sha=None):
     return attempts, other_attempts
 
 
-def _draft_needs(path, run_path, attempts, *, workflow=None, require_parallel_limits=False):
+def _draft_needs(
+    path, run_path, attempts, *, workflow=None, require_parallel_limits=False, parallel_limit_warnings=None,
+):
     (run_id, _), first = next(iter(attempts.items()))
     rows = [
         {"id": job.id, "run_id": run_id, "name": name, "status": "completed", "conclusion": "success",
@@ -180,6 +182,7 @@ def _draft_needs(path, run_path, attempts, *, workflow=None, require_parallel_li
             workflow = read_workflow_yaml(path.read_bytes())
         plan, warnings, limits = infer_workflow_topology(
             workflow, {"jobs": rows, "total_count": len(rows)}, require_parallel_limits=require_parallel_limits,
+            parallel_limit_warnings=parallel_limit_warnings,
         )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
@@ -243,9 +246,9 @@ def _read_cache(path, jobs, other_attempts):
     return cache
 
 
-def prepare_runs(runs_path, workflow_path, cache_path, *, head_sha=None):
+def prepare_runs(runs_path, workflow_path, cache_path, *, head_sha=None, parallel_limit_warnings=None):
     attempts, other_attempts = _read_runs(runs_path, head_sha)
-    needs, limits = _draft_needs(workflow_path, runs_path, attempts)
+    needs, limits = _draft_needs(workflow_path, runs_path, attempts, parallel_limit_warnings=parallel_limit_warnings)
     if limits:
         needs = {"needs": needs, "max_parallel": [{"limit": limit, "jobs": jobs} for limit, jobs in limits]}
     rows = [

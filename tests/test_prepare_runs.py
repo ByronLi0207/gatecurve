@@ -127,17 +127,22 @@ def test_prepare_runs_feeds_compare_runs_with_original_keys_and_times(monthly, t
 @pytest.mark.parametrize(("value", "known"), [
     ("1", True), ("'1'", True), ("${{ fromJSON('1') }}", True), ("${{ inputs.slots }}", False), ("true", False),
 ])
-def test_prepare_runs_writes_only_constant_integer_limits(monthly, value, known):
+def test_prepare_runs_writes_only_constant_integer_limits(monthly, value, known, capsys):
     _, workflow, _, output, args, _ = monthly
     text = workflow.read_text(encoding="utf-8").replace("      matrix:", f"      max-parallel: {value}\n      matrix:")
     workflow.write_text(text, encoding="utf-8")
     assert main(args) == 0
+    stderr = capsys.readouterr().err
     data = json.loads((output / "release-needs.json").read_text(encoding="utf-8"))
     if known:
+        assert not stderr
         assert data["max_parallel"] == [{"limit": 1, "jobs": ["Integration (1/2)", "Integration (2/2)"]}]
         data = data["needs"]
     else:
         assert "max_parallel" not in data
+        assert "warning:" in stderr and str(workflow) in stderr
+        assert "jobs.integration.strategy.max-parallel" in stderr and value.casefold() in stderr.casefold()
+        assert "compare-runs" in stderr and "--max-parallel N JOB [JOB ...] per group" in stderr
     assert data["Promote gate"] == ["Build image", "Integration (1/2)", "Integration (2/2)"]
 
 

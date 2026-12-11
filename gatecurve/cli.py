@@ -209,10 +209,14 @@ def _prepare_runs(arguments):
     if arguments.cache is not None:
         inputs.append(arguments.cache)
     check_destinations([jobs, dependencies], inputs)
+    parallel_limit_warnings = []
     jobs_csv, needs, attempts, row_count = prepare_runs(
-        arguments.runs, arguments.workflow, arguments.cache, head_sha=arguments.head_sha
+        arguments.runs, arguments.workflow, arguments.cache, head_sha=arguments.head_sha,
+        parallel_limit_warnings=parallel_limit_warnings,
     )
     replace_outputs({jobs: jobs_csv, dependencies: json_text(needs)}, inputs)
+    for warning in parallel_limit_warnings:
+        print(f"gatecurve: warning: {arguments.workflow}: {warning}", file=sys.stderr)
     print(f"Prepared {row_count} job rows from {attempts} run attempts. Review the draft dependencies before comparing runs.")
     print(f"Saved jobs: {jobs}")
     print(f"Saved draft dependencies: {dependencies}")

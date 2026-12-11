@@ -22,11 +22,14 @@ def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tupl
     return plan, warnings
 
 
-def infer_workflow_topology(workflow: object, jobs_payload: object, *, require_parallel_limits=False):
+def infer_workflow_topology(
+    workflow: object, jobs_payload: object, *, require_parallel_limits=False, parallel_limit_warnings=None,
+):
     """Return an unreviewed plan, topology warnings, and fixed matrix limits.
 
     Apply hints only after literal workflow job names match the archive one
     to one. Use the observed set of jobs without evaluating job conditions.
+    Collect diagnostics for omitted limits in parallel_limit_warnings when supplied.
     """
     plan = draft_plan(jobs_payload)
     if not isinstance(workflow, dict) or not isinstance(workflow.get("jobs"), dict) or not workflow["jobs"]:
@@ -97,13 +100,20 @@ def infer_workflow_topology(workflow: object, jobs_payload: object, *, require_p
         strategy = job.get("strategy", {})
         if "matrix" not in strategy or "max-parallel" not in strategy:
             continue
-        limit = _matrix_limit(strategy["max-parallel"])
+        value = strategy["max-parallel"]
+        limit = _matrix_limit(value)
         if limit is not None:
             limits.append((limit, tuple(groups[group])))
         elif require_parallel_limits:
             raise ValueError(
                 f"jobs.{group}.strategy.max-parallel needs a fixed positive integer. "
                 "Use a value such as 2 or supply the actual slot limits with --max-parallel."
+            )
+        elif parallel_limit_warnings is not None:
+            parallel_limit_warnings.append(
+                f"jobs.{group}.strategy.max-parallel: could not read {value!r} as a fixed positive integer. "
+                "The draft omits this limit. Supply all slot limits to compare-runs with one "
+                "--max-parallel N JOB [JOB ...] per group."
             )
     return plan, tuple(warnings), tuple(limits)
 

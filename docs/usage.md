@@ -89,6 +89,8 @@ The command writes one CSV row per run ID and attempt. It includes the gate, UTC
 
 The Markdown goes to standard output for pasting into a ticket. The file location goes to standard error in Markdown mode. Without `--format markdown`, the terminal prints the conclusion, `Saved run comparison: weekly.csv`, and the sample range.
 
+With 12 attempts, the reported P90 is the second-slowest time, so the drop describes this sample and can change substantially with a few different runs.
+
 ```markdown
 Lower modeled P90 for release-gate: Cache at 947 s (down 360 s from 1,307 s).
 
