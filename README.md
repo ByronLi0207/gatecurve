@@ -14,6 +14,12 @@ pip install git+https://github.com/ByronLi0207/gatecurve
 
 ![The report for the built-in example: pipeline duration against the remaining share of the target jobs' time, with the critical path at the selected speedup.](docs/gatecurve-report.png)
 
+If you have [uv](https://docs.astral.sh/uv/), you can run the command without a separate install. uv picks a suitable Python.
+
+```sh
+uvx --from git+https://github.com/ByronLi0207/gatecurve gatecurve --help
+```
+
 ## Analyze a workflow
 
 Save the following as `workflow.json`. Set `target` to `true` for jobs you want to speed up.
