@@ -1,6 +1,7 @@
 """Exercise the spreadsheet-to-Markdown workflow through the CLI."""
 
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -22,7 +23,8 @@ def run(*args):
         [sys.executable, "-m", "gatecurve", *(str(arg) for arg in args)],
         cwd=ROOT,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         check=False,
     )
 

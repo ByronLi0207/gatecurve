@@ -62,23 +62,25 @@ def _export_rows(path, rows, header, *, unnamed_tail=0):
         yield line, dict(zip(header, cells))
 
 
-def _milliseconds(seconds):
+def _milliseconds(seconds, *, quantity="duration"):
     if not seconds:
-        raise ValueError("missing duration. Enter nonnegative seconds, for example 1.250.")
+        raise ValueError(f"missing {quantity}. Enter nonnegative seconds, for example 1.250.")
     match = _SECONDS.fullmatch(seconds)
     if match is None:
         if "," in seconds:
             raise ValueError(
-                f"invalid duration {seconds!r}. Use a decimal point for decimals. "
+                f"invalid {quantity} {seconds!r}. Use a decimal point for decimals. "
                 "For thousands, remove the commas or use one to three digits with no leading zero "
                 "in the first group and three digits in each later group."
             )
-        raise ValueError("expected nonnegative decimal seconds with optional comma grouping")
+        raise ValueError(
+            "expected nonnegative decimal seconds with optional comma grouping. Enter a value such as 0.001."
+        )
     sign, whole, fraction = match.groups()
     whole = whole.replace(",", "").lstrip("0")
     fraction = (fraction or "").rstrip("0")
     if len(fraction) > 3:
-        raise ValueError("seconds must be a whole number of milliseconds")
+        raise ValueError("Round to whole milliseconds, for example 0.001 seconds.")
     # Check length before converting an out-of-range integer.
     max_seconds = _MAX_DURATION_MS // 1000
     limit = f"seconds must be between 0 and {max_seconds:,}"
@@ -100,36 +102,48 @@ def read_workflow_csv(path: Path, *, selected_columns: Optional[dict[str, str]] 
         header_line, original_header = next(rows, (1, []))
         _check_encoding(path, header_line, original_header)
         header = [cell.casefold() for cell in original_header]
-        columns = set()
-        for position, column in enumerate(header, start=1):
+        columns = {}
+        for index, column in enumerate(header):
             if not column:
-                raise _error(path, header_line, position, "missing header name")
+                raise _error(path, header_line, index + 1, "missing header name")
             if column in columns:
-                raise _error(path, header_line, column, f"duplicate header at column {position}")
-            columns.add(column)
+                raise _error(
+                    path, header_line, original_header[index],
+                    f"duplicate header at column {index + 1}. Rename or remove the duplicate header.",
+                )
+            columns[column] = index
         for column in _COLUMNS:
             if column not in columns:
                 raise _error(path, header_line, column, "missing required header")
         queue_column = "queue_s" if "queue_s" in columns else ""
         if not queue_column:
-            matches = [alias for alias in _QUEUE_ALIASES if alias in columns]
+            matches = [index for column, index in columns.items() if column in _QUEUE_ALIASES]
             if len(matches) > 1:
-                raise _error(path, header_line, "queue_s", f"ambiguous queue headers: {', '.join(matches)}")
+                locations = ", ".join(f"column {index + 1} ({original_header[index]!r})" for index in matches)
+                raise _error(
+                    path, header_line, original_header[matches[1]],
+                    f"ambiguous queue headers at {locations}. "
+                    "Keep one queue header or name the intended column 'queue_s'.",
+                )
             if matches:
-                queue_column = matches[0]
+                queue_column = header[matches[0]]
+        queue_header = original_header[columns[queue_column]] if queue_column else ""
         if selected_columns is not None and queue_column:
-            selected_columns["queue_s"] = original_header[header.index(queue_column)]
+            selected_columns["queue_s"] = queue_header
 
         jobs = []
         lines_by_id = {}
         for line, cells in rows:
-            _check_encoding(path, line, cells, header)
-            if len(cells) < len(header):
-                raise _error(path, line, header[len(cells)], "missing field")
-            if len(cells) > len(header):
-                raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
             if not any(cells):
                 continue
+            _check_encoding(path, line, cells, header)
+            if len(cells) < len(header):
+                missing = header[len(cells)]
+                if missing == queue_column:
+                    raise _error(path, line, queue_header, "missing field. Include an empty field for zero wait.")
+                raise _error(path, line, missing, "missing field. Include a field for each header.")
+            if len(cells) > len(header):
+                raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
             row = dict(zip(header, cells))
             job_id = row["id"]
             if not _JOB_ID.fullmatch(job_id):
@@ -143,9 +157,9 @@ def read_workflow_csv(path: Path, *, selected_columns: Optional[dict[str, str]] 
             queue_ms = 0
             if row.get(queue_column):
                 try:
-                    queue_ms = _milliseconds(row[queue_column])
+                    queue_ms = _milliseconds(row[queue_column], quantity="queue time")
                 except ValueError as exc:
-                    raise _error(path, line, queue_column, str(exc)) from exc
+                    raise _error(path, line, queue_header, str(exc)) from exc
             needs = tuple(need.strip() for need in row["needs"].split(";")) if row["needs"] else ()
             if "" in needs:
                 raise _error(path, line, "needs", "empty job ID between semicolons")

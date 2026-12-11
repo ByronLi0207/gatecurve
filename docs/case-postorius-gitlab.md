@@ -32,7 +32,8 @@ Fields used: name, stage, started_at, finished_at, created_at.
 ```
 
 The importer also accepts a CSV with `job`, `stage`, `started_at`, and
-`finished_at`, plus `created_at` when available. Pass exact export names to
+`finished_at`, plus `created_at` when available. If a `pipeline_id` column is
+present, its nonempty IDs must agree. Pass exact export names to
 `--target`. The workflow converts names such as `test-django52: [311]` into
 job IDs such as `test-django52:311`.
 
@@ -59,6 +60,9 @@ Without `created_at`, the clock starts at the earliest job start. A job's fixed
 wait is the time from the preceding stage's finish to its start. In the first
 stage, the wait starts at the start of the clock. GitLab's own pipeline duration
 excludes pending time. [GitLab duration definition](https://docs.gitlab.com/ci/pipelines/#how-pipeline-duration-is-calculated)
+
+The workflow uses whole milliseconds. For finer timestamps, the importer keeps
+the rounded finish times and fits each runtime within the rounded stage span.
 
 Making all four test jobs about 1.22 times faster saves 98 seconds. After that,
 the `coverage` job sets the finish time. To go below 560.269 seconds, speed up

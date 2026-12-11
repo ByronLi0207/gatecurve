@@ -13,6 +13,10 @@ EXACT_FRACTION = re.compile(r"[0-9]{1,18}(?:/[0-9]{1,18})?")
 
 
 def read_json(path: Path) -> object:
+    return parse_json(path.read_text(encoding="utf-8"))
+
+
+def parse_json(text: str) -> object:
     def unique_keys(pairs):
         output = {}
         for key, value in pairs:
@@ -21,7 +25,7 @@ def read_json(path: Path) -> object:
             output[key] = value
         return output
 
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+    return json.loads(text, object_pairs_hook=unique_keys)
 
 
 def json_text(value: object) -> str:

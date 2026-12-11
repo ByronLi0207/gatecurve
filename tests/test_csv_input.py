@@ -61,6 +61,86 @@ def test_analyze_counts_queue_time_without_speeding_it_up(queue_columns, selecte
     assert main(["verify", "--output-dir", str(output), "--check-report"]) == 0
 
 
+def test_analyze_locates_conflicting_queue_aliases(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(
+        '\nID,duration_s,needs,target," Wait Time (s) ",Wait_Seconds\n'
+        "test,2,,true,1,9\n",
+        encoding="utf-8",
+    )
+
+    output = tmp_path / "analysis"
+    assert main(["analyze", str(path), "--output-dir", str(output)]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 2, column 'Wait_Seconds'" in error
+    assert "column 5 ('Wait Time (s)')" in error
+    assert "Keep one queue header or name the intended column 'queue_s'" in error
+    assert not output.exists()
+
+
+def test_analyze_locates_a_duplicate_queue_header(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(
+        'id,duration_s,needs,target,Wait_s," WAIT_S "\ntest,2,,true,1,9\n',
+        encoding="utf-8",
+    )
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 1, column 'WAIT_S'" in error
+    assert "duplicate header at column 6" in error
+    assert "Rename or remove the duplicate header" in error
+
+
+@pytest.mark.parametrize(("value", "guidance"), [
+    ('"0,25"', "invalid queue time '0,25'. Use a decimal point for decimals"),
+    ("0.0007", "Round to whole milliseconds, for example 0.001 seconds"),
+    ("1e-3", "Enter a value such as 0.001"),
+], ids=["decimal-comma", "submillisecond", "exponent"])
+def test_analyze_locates_invalid_queue_time(value, guidance, tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(
+        f'id,duration_s,needs,target," Wait Time (s) "\n\ntest,2,,true,{value}\n',
+        encoding="utf-8",
+    )
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 3, column 'Wait Time (s)'" in error
+    assert guidance in error
+
+
+def test_analyze_explains_how_to_leave_a_queue_value_blank(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text("id,duration_s,needs,target,Wait Time (s)\ntest,2,,true\n", encoding="utf-8")
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert "line 2, column 'Wait Time (s)'" in error
+    assert "Include an empty field for zero wait" in error
+
+
+def test_analyze_skips_empty_spreadsheet_rows_with_queue_times(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_bytes((
+        'id,duration_s,needs,target," QuEuE_s ",Wait Time (s),Notes\r\n'
+        'build,0.001,,false,"1,234.500",9999,preparation\r\n'
+        ',,,\r\n'
+        'test,2,build,true,,9999,verification\r\n'
+    ).encode("utf-8-sig"))
+
+    assert main(["analyze", str(path), "--speedup", "2", "--output-dir", str(tmp_path / "analysis")]) == 0
+
+    captured = capsys.readouterr()
+    assert "Queue time column: 'QuEuE_s'." in captured.err
+    assert "Modeled pipeline time: 1,236.501 s" in captured.out
+    assert "At 2x speedup: 1,235.501 s, saving 1 s" in captured.out
+
+
 @pytest.mark.parametrize(("source", "line", "column"), [
     ("\nID,needs,target\nbuild,,true\n", 2, "'duration_s'"),
     ("ID,duration_s,Needs,target,id\nbuild,1,,true,duplicate\n", 1, "'id'"),

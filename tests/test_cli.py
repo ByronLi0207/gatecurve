@@ -2,6 +2,7 @@
 
 import csv
 import json
+import os
 import re
 import subprocess
 import sys
@@ -12,12 +13,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(*args):
+def run(*args, io_encoding="utf-8"):
     return subprocess.run(
         [sys.executable, "-m", "gatecurve", *(str(arg) for arg in args)],
         cwd=ROOT,
         capture_output=True,
-        text=True,
+        encoding=io_encoding,
+        env={**os.environ, "PYTHONIOENCODING": io_encoding},
         check=False,
     )
 
@@ -76,6 +78,27 @@ def test_import_gitlab_infers_stage_dependencies_from_an_unedited_jobs_export(
     assert analysis.returncode == 0, analysis.stderr
     assert f"Modeled pipeline time: {baseline} s." in analysis.stdout
     assert f"At 2x speedup: {estimate} s, saving 10 s." in analysis.stdout
+
+
+@pytest.mark.parametrize(("encoding", "printed_stage"), [
+    ("utf-8", "release-\u03bb"),
+    ("cp1252", r"release-\u03bb"),
+])
+def test_import_gitlab_prints_stage_in_configured_output_encoding(tmp_path, encoding, printed_stage):
+    source = tmp_path / "jobs.csv"
+    source.write_text(
+        "job,stage,started_at,finished_at\n"
+        "lint,release-\u03bb,2026-12-11T15:00:00Z,2026-12-11T15:00:02Z\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "workflow.json"
+
+    imported = run("import-gitlab", source, "--output", output, io_encoding=encoding)
+
+    assert imported.returncode == 0, imported.stderr
+    assert f"using stages {printed_stage}." in imported.stdout
+    assert "Fields used: job, stage, started_at, finished_at." in imported.stdout
+    assert json.loads(output.read_text(encoding="utf-8"))["jobs"][0]["duration_ms"] == 2000
 
 
 @pytest.mark.parametrize("command", [("demo",), ("analyze", ROOT / "examples" / "release-workflow.csv")])
@@ -732,7 +755,8 @@ raise SystemExit(cli.main(["analyze", str(plan), "--output-dir", str(output), "-
             cwd=ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         return process, signal
 
@@ -919,7 +943,8 @@ def test_concurrent_imports_leave_matching_snapshot_pairs(tmp_path):
             writers.append(subprocess.Popen(
                 [sys.executable, "-m", "gatecurve", "import-actions", str(path), str(capture),
                  "--output-dir", str(output)],
-                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             ))
         deadline = time.monotonic() + 90
         while any(writer.poll() is None for writer in writers):
