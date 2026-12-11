@@ -54,13 +54,19 @@ def test_limited_release_example(tmp_path, capsys):
     assert capsys.readouterr().out.startswith("Prepared 360 job rows from 36 run attempts.")
 
     output = tmp_path / "month.csv"
-    assert main([
+    compare = [
         "compare-runs", str(tmp_path / "jobs.csv"), "--needs", str(tmp_path / "release-needs.json"),
         "--finish-at", GATE, "--scenario", "Cache", "1.5", IMAGE, "--scenario", "Shards", "1.25", *SHARDS,
-        "--max-parallel", "2", *SHARDS, "--cache-job", IMAGE, "--output", str(output), "--format", "markdown",
-    ]) == 0
+        "--cache-job", IMAGE, "--output", str(output), "--format", "markdown",
+    ]
+    assert main(compare) == 0
     stdout, stderr = capsys.readouterr()
-    assert str(output) in stderr
+    assert Path(stderr.strip().split(": ", 1)[1]) == output
+    assert "- At most 2 in parallel: " + ", ".join(SHARDS) + "." in stdout
+    inferred_csv = output.read_bytes()
+    assert main(compare + ["--max-parallel", "2", *SHARDS]) == 0
+    assert capsys.readouterr().out == stdout
+    assert output.read_bytes() == inferred_csv
 
     with source.open(encoding="utf-8") as stream:
         attempts = [json.loads(line) for line in stream if line.strip()]
@@ -95,3 +101,8 @@ def test_limited_release_example(tmp_path, capsys):
     assert "| Modeled baseline | 384 |" in stdout
     assert "| Cache | 384 | 0 |" in stdout
     assert "| Shards | 344 | 40 |" in stdout
+
+    assert main(compare + ["--max-parallel", "4", *SHARDS]) == 0
+    overridden = capsys.readouterr().out
+    assert "- At most 4 in parallel: " + ", ".join(SHARDS) + "." in overridden
+    assert "Cache at 246.667 s (down 97.333 s from 344 s)" in overridden.splitlines()[0]

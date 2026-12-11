@@ -61,13 +61,38 @@ class Run:
     run_url: str = ""
 
 
-def _topology(path, gate):
+def read_needs(path):
     try:
         needs = read_json(path)
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}. Check the JSON dependency map.") from exc
+    limits = []
+    if isinstance(needs, dict) and isinstance(needs.get("needs"), dict):
+        jobs = needs["needs"]
+        groups = needs.get("max_parallel")
+        if set(needs) != {"needs", "max_parallel"} or not isinstance(groups, list):
+            raise ValueError(f"{path}: use a needs object and a max_parallel array. Re-run prepare-runs to rebuild the file.")
+        seen = set()
+        for index, group in enumerate(groups, 1):
+            if (not isinstance(group, dict) or set(group) != {"limit", "jobs"}
+                    or type(group["limit"]) is not int or group["limit"] < 1
+                    or not isinstance(group["jobs"], list) or not group["jobs"]
+                    or any(not isinstance(name, str) for name in group["jobs"])):
+                raise ValueError(f"{path}: max_parallel group {index} needs a positive limit and an array of job names. "
+                                 "Re-run prepare-runs to rebuild the file.")
+            for name in group["jobs"]:
+                if name not in jobs or name in seen:
+                    raise ValueError(f"{path}: max_parallel group {index} lists unknown or repeated job {name!r}. "
+                                     "List each job from the dependency map in at most one group.")
+                seen.add(name)
+            limits.append((group["limit"], tuple(group["jobs"])))
+        needs = jobs
     if not isinstance(needs, dict) or not needs:
         raise ValueError(f"{path}: enter a JSON object mapping each job name to an array of prerequisite job names")
+    return needs, tuple(limits)
+
+
+def _topology(path, needs, gate):
     if gate not in needs:
         raise ValueError(f"{path}: gate job {gate!r} is missing. Use an exact job name for --finish-at.")
     # The export uses display names, while the workflow model uses short IDs.
@@ -188,8 +213,19 @@ def _read_attempts(path, job_ids, cache_job):
     return attempts
 
 
-def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limits=()):
-    job_ids, names, topology, gate_jobs = _topology(needs_path, gate)
+def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limits=None, definition=None):
+    needs, inferred_limits = read_needs(needs_path) if definition is None else definition
+    if parallel_limits is None:
+        parallel_limits = inferred_limits
+    return _compare_attempts(None, needs_path, needs, gate, scenarios, cache_job, parallel_limits, csv_path=path)
+
+
+def compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, *, parallel_limits=()):
+    return _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, parallel_limits)
+
+
+def _compare_attempts(attempts, needs_path, needs, gate, scenarios, cache_job, parallel_limits, *, csv_path=None):
+    job_ids, names, topology, gate_jobs = _topology(needs_path, needs, gate)
     pools = _parallel_pools(needs_path, job_ids, parallel_limits)
     limits = [limit for limit, _ in parallel_limits]
     for scenario in scenarios:
@@ -198,9 +234,11 @@ def compare_runs(path, needs_path, gate, scenarios, cache_job, *, parallel_limit
                 raise ValueError(f"{needs_path}: scenario {scenario.name!r} targets unknown job {name!r}. Use exact job names.")
     if cache_job is not None and cache_job not in job_ids:
         raise ValueError(f"{needs_path}: cache job {cache_job!r} is missing. Use an exact job name for --cache-job.")
+    if csv_path is not None:
+        attempts = _read_attempts(csv_path, job_ids, cache_job)
     targets = [set(scenario.targets) for scenario in scenarios]
     runs = []
-    for key, timings in _read_attempts(path, job_ids, cache_job).items():
+    for key, timings in attempts.items():
         start = min(timing.start for timing in timings.values())
         finish = timings[gate].finish
         observed_ms = Fraction((finish - start) // timedelta(microseconds=1), 1000)

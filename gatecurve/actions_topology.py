@@ -15,7 +15,13 @@ _MAX_HINT_EDGES = 200_000
 
 
 def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tuple[str, ...]]:
-    """Return an unreviewed plan and any unresolved topology details.
+    """Return an unreviewed import plan and any unresolved topology details."""
+    plan, warnings, _ = infer_workflow_topology(workflow, jobs_payload)
+    return plan, warnings
+
+
+def infer_workflow_topology(workflow: object, jobs_payload: object):
+    """Return an unreviewed plan, topology warnings, and literal matrix limits.
 
     Apply hints only after literal workflow job names match the archive one
     to one. Use the observed set of jobs without evaluating job conditions.
@@ -41,7 +47,7 @@ def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tupl
         except ValueError as exc:
             warnings.append(f"Workflow job {group!r}: {exc}.")
     if warnings:
-        return plan, tuple(warnings)
+        return plan, tuple(warnings), ()
 
     row_by_name = {row["name"]: row for row in plan["jobs"]}
     missing = owners.keys() - row_by_name.keys()
@@ -51,7 +57,7 @@ def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tupl
     if unmatched:
         warnings.append(f"Workflow has {len(unmatched)} unmatched archived display names: {_preview(unmatched)}.")
     if warnings:
-        return plan, tuple(warnings)
+        return plan, tuple(warnings), ()
 
     needs_by_group = {}
     for group, job in jobs.items():
@@ -67,7 +73,7 @@ def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tupl
         TopologicalSorter(needs_by_group).prepare()
     except CycleError:
         warnings.append("Literal workflow prerequisites contain a cycle. Dependency hints were omitted.")
-        return plan, tuple(warnings)
+        return plan, tuple(warnings), ()
 
     edge_count = sum(
         len(groups[group]) * sum(len(groups[other]) for other in needs)
@@ -75,7 +81,7 @@ def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tupl
     )
     if edge_count > _MAX_HINT_EDGES:
         warnings.append(f"Expanded prerequisites exceed {_MAX_HINT_EDGES} edges. Dependency hints were omitted.")
-        return plan, tuple(warnings)
+        return plan, tuple(warnings), ()
 
     archive_order = {row["name"]: index for index, row in enumerate(plan["jobs"])}
     for group, needs in needs_by_group.items():
@@ -83,7 +89,14 @@ def infer_draft_plan(workflow: object, jobs_payload: object) -> tuple[dict, tupl
         parent_ids = [row_by_name[parent]["id"] for parent in parents]
         for name in groups[group]:
             row_by_name[name]["needs"] = list(parent_ids)
-    return plan, tuple(warnings)
+
+    limits = []
+    for group, job in jobs.items():
+        strategy = job.get("strategy", {})
+        limit = strategy.get("max-parallel")
+        if "matrix" in strategy and type(limit) is int and limit > 0:
+            limits.append((limit, tuple(groups[group])))
+    return plan, tuple(warnings), tuple(limits)
 
 
 def _job_names(group: str, job: dict) -> list[str]:

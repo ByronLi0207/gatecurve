@@ -7,7 +7,7 @@ import pytest
 
 from gatecurve.actions import draft_plan
 from gatecurve.actions_capture import read_workflow_yaml
-from gatecurve.actions_topology import infer_draft_plan
+from gatecurve.actions_topology import infer_draft_plan, infer_workflow_topology
 from gatecurve.formats import read_json
 
 
@@ -67,6 +67,7 @@ def test_matrix_hints_expand_exclude_and_ordered_include_into_custom_names():
             "build": {
                 "name": "Build ${{ matrix.os }} ${{ matrix.version }} ${{ matrix.label }}",
                 "strategy": {
+                    "max-parallel": 2,
                     "matrix": {
                         "os": ["linux", "windows"],
                         "version": [1, 2],
@@ -88,10 +89,14 @@ def test_matrix_hints_expand_exclude_and_ordered_include_into_custom_names():
         "Build windows 2 default", "Build windows 1 restored", "Build macOS 3 added",
     )
 
-    plan, warnings = infer_draft_plan(workflow, capture)
+    plan, warnings, limits = infer_workflow_topology(workflow, capture)
 
     assert warnings == ()
     assert plan["jobs"][0]["needs"] == ["job-2", "job-3", "job-4", "job-5", "job-6"]
+    assert limits == ((2, (
+        "Build linux 1 primary", "Build linux 2 primary", "Build windows 2 default",
+        "Build windows 1 restored", "Build macOS 3 added",
+    )),)
 
 
 def test_include_only_matrix_provides_members_for_fan_in():

@@ -1,0 +1,8 @@
+﻿ Run ID , RUN ATTEMPT , Job Name , Cache hit
+"82,044,130,001",1,Build container (amd64),false
+82044130002,1,Build container (amd64),true
+82044130003,1,Build container (amd64),false
+
+82044130002,2,Build container (amd64),true
+82044130005,1,Build container (amd64),
+82044130006,1,Build container (amd64),false

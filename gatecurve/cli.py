@@ -15,7 +15,7 @@ from .actions import draft_plan, import_actions_with_provenance
 from .actions_capture import capture_public_attempt, read_workflow_yaml
 from .actions_topology import infer_draft_plan
 from .collect_runs import collect_runs
-from .compare_runs import Scenario, compare_runs, csv_text, summary as run_summary
+from .compare_runs import Scenario, compare_runs, csv_text, read_needs, summary as run_summary
 from .core import Workflow, sweep, verify
 from .csv_input import read_workflow_csv
 from .demo import demo_workflow
@@ -81,7 +81,7 @@ class _StoreOnce(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
-def _compare_runs(arguments):
+def _comparison_options(arguments):
     if len(arguments.scenario) != 2:
         raise ValueError("give exactly two --scenario NAME SPEEDUP JOB [JOB ...] options")
     scenarios = []
@@ -104,13 +104,19 @@ def _compare_runs(arguments):
         if not jobs or not re.fullmatch(r"[0-9]+", count) or int(count) < 1:
             raise ValueError("--max-parallel needs a positive whole number and at least one job name. Use N JOB [JOB ...].")
         limits.append((int(count), jobs))
+    return scenarios, limits
 
+
+def _compare_runs(arguments):
+    scenarios, limits = _comparison_options(arguments)
     output = arguments.output
     inputs = [arguments.jobs, arguments.needs]
     check_destinations([output], inputs)
     gate = arguments.finish_at
     cache_job = arguments.cache_job
-    runs = compare_runs(*inputs, gate, scenarios, cache_job, parallel_limits=limits)
+    definition = read_needs(arguments.needs)
+    limits = limits or definition[1]
+    runs = compare_runs(*inputs, gate, scenarios, cache_job, parallel_limits=limits, definition=definition)
     markdown = arguments.format == "markdown"
     summary = run_summary(runs, gate, scenarios, cache_job, markdown=markdown, parallel_limits=limits, inputs=inputs)
     _write(output, csv_text(runs, gate, scenarios, limited=bool(limits)))
@@ -123,6 +129,31 @@ def _compare_runs(arguments):
         print(conclusion)
         print(saved)
         print(scope.lstrip("\n"))
+
+
+def _compare_monthly(arguments):
+    from .monthly_runs import compare_monthly
+
+    scenarios, limits = _comparison_options(arguments)
+    output = arguments.output
+    result = compare_monthly(
+        arguments.runs, arguments.workflows, arguments.workflow_file, arguments.finish_at,
+        scenarios, arguments.cache, arguments.cache_job, parallel_limits=limits,
+    )
+    check_destinations([output], result.inputs)
+    markdown = arguments.format == "markdown"
+    summary = result.summary(markdown=markdown)
+    _write(output, result.csv_text())
+    saved = f"Saved monthly comparison: {output}"
+    if markdown:
+        print(summary, flush=True)
+        print(saved, file=sys.stderr)
+    else:
+        conclusion, _, details = summary.partition("\n")
+        print(conclusion)
+        print(saved)
+        if details.strip():
+            print(details.lstrip("\n"))
 
 
 def _collect_runs(arguments):
@@ -317,6 +348,21 @@ def _generate(
         print(f"Saved certificate: {generation / 'certificate.json'}", file=stream)
 
 
+def _add_comparison_options(parser):
+    parser.add_argument("--finish-at", metavar="JOB", required=True, action=_StoreOnce, help="job that marks the gate finish")
+    parser.add_argument(
+        "--scenario", metavar="VALUE", nargs="+", action="append", required=True,
+        help="give NAME SPEEDUP JOB [JOB ...] twice, once for each scenario",
+    )
+    parser.add_argument("--cache-job", metavar="JOB", action=_StoreOnce, help="include the recorded cache hit for this job")
+    parser.add_argument(
+        "--max-parallel", metavar="VALUE", nargs="+", action="append", default=[],
+        help="replace saved slot limits with N JOB [JOB ...] for each limited group",
+    )
+    parser.add_argument("--output", type=Path, required=True, help="write the per-attempt CSV here")
+    parser.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
+
+
 def _parser():
     parser = argparse.ArgumentParser(
         prog="gatecurve",
@@ -348,19 +394,15 @@ def _parser():
 
     compare = commands.add_parser("compare-runs", help="compare two speedups across CI run attempts")
     compare.add_argument("jobs", type=Path, help="CSV export with one row per job in each attempt")
-    compare.add_argument("--needs", type=Path, required=True, help="JSON map from job names to prerequisite names")
-    compare.add_argument("--finish-at", metavar="JOB", required=True, action=_StoreOnce, help="job that marks the gate finish")
-    compare.add_argument(
-        "--scenario", metavar="VALUE", nargs="+", action="append", required=True,
-        help="give NAME SPEEDUP JOB [JOB ...] twice, once for each scenario",
-    )
-    compare.add_argument("--cache-job", metavar="JOB", action=_StoreOnce, help="group by the recorded cache hit for this job")
-    compare.add_argument(
-        "--max-parallel", metavar="VALUE", nargs="+", action="append", default=[],
-        help="give N JOB [JOB ...] for each group of jobs that share N slots",
-    )
-    compare.add_argument("--output", type=Path, required=True, help="write the per-attempt CSV here")
-    compare.add_argument("--format", choices=("text", "markdown"), default="text", help="standard output summary format")
+    compare.add_argument("--needs", type=Path, required=True, help="JSON dependencies and any saved matrix limits")
+    _add_comparison_options(compare)
+
+    monthly = commands.add_parser("compare-monthly", help="compare speedups across commits with identical workflow files")
+    monthly.add_argument("runs", type=Path, help="JSONL with complete successful attempts and their commit SHAs")
+    monthly.add_argument("--workflows", type=Path, required=True, metavar="DIR", help="directory with one subdirectory per commit SHA")
+    monthly.add_argument("--workflow-file", type=Path, required=True, metavar="PATH", help="path to the workflow YAML within each SHA directory")
+    monthly.add_argument("--cache", type=Path, help="optional CSV of recorded cache hits by run ID, attempt, and job name")
+    _add_comparison_options(monthly)
 
     prepare = commands.add_parser("prepare-runs", help="prepare a job CSV and draft dependencies from local Actions exports")
     prepare.add_argument("runs", type=Path, help="JSONL with one gh run view result per attempt")
@@ -413,6 +455,8 @@ def main(argv=None) -> int:
             _generate(demo_workflow(), arguments.output_dir, "Release pipeline", details=arguments.details)
         elif arguments.command == "compare-runs":
             _compare_runs(arguments)
+        elif arguments.command == "compare-monthly":
+            _compare_monthly(arguments)
         elif arguments.command == "prepare-runs":
             _prepare_runs(arguments)
         elif arguments.command == "collect-runs":

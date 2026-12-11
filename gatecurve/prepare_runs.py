@@ -9,7 +9,7 @@ from io import StringIO
 from urllib.parse import urlsplit, urlunsplit
 
 from .actions_capture import _COMMIT, read_workflow_yaml
-from .actions_topology import infer_draft_plan
+from .actions_topology import infer_workflow_topology
 from .compare_runs import _POSITIVE_INTEGER, _seconds_cell, _timestamp, _utc
 from .core import _MAX_DURATION_MS
 from .csv_input import _check_encoding, _error, _export_rows, _rows
@@ -18,6 +18,7 @@ from .csv_input import _check_encoding, _error, _export_rows, _rows
 _JOB_COLUMNS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc", "wall_seconds", "job_id")
 _CACHE_COLUMNS = ("run_id", "run_attempt", "job_name", "cache_hit")
 _CACHE_FLAGS = {"true": "true", "1": "true", "false": "false", "0": "false", "": ""}
+_GROUPED_ID = re.compile(r"[1-9][0-9]{0,2}(?:,[0-9]{3})+")
 _RUN_PATH = re.compile(r"/[^/]+/[^/]+/actions/runs/([0-9]+)(?:/attempts/([0-9]+))?/?")
 
 
@@ -122,15 +123,8 @@ def _head_sha(path, line, value):
     return value.lower()
 
 
-def _read_runs(path, head_sha=None):
-    if head_sha is not None:
-        if not _COMMIT.fullmatch(head_sha.lower()):
-            raise ValueError("--head-sha needs a full 40-digit GitHub commit SHA from the export.")
-        head_sha = head_sha.lower()
-    attempts = {}
-    commits = set()
+def _run_records(path):
     first_lines = {}
-    other_attempts = set()
     for line, payload in _jsonl_objects(path):
         commit = _head_sha(path, line, payload["headSha"]) if "headSha" in payload else None
         run_id = _positive_id(path, line, "databaseId", payload.get("databaseId"))
@@ -140,17 +134,33 @@ def _read_runs(path, head_sha=None):
             raise _error(path, line, "attempt",
                          f"run {run_id} attempt {attempt} first appeared on line {first_lines[key]}. Include it only once.")
         first_lines[key] = line
+        yield line, commit, key, payload
+
+
+def _read_attempt(path, line, key, payload):
+    if payload.get("conclusion", "success") != "success":
+        raise _error(path, line, "conclusion", "include only complete successful attempts. Remove this entire attempt.")
+    url = _attempt_url(path, line, payload.get("url"), *key)
+    return _Attempt(line, url, _read_jobs(path, line, payload.get("jobs")))
+
+
+def _read_runs(path, head_sha=None):
+    if head_sha is not None:
+        if not _COMMIT.fullmatch(head_sha.lower()):
+            raise ValueError("--head-sha needs a full 40-digit GitHub commit SHA from the export.")
+        head_sha = head_sha.lower()
+    attempts = {}
+    commits = set()
+    other_attempts = set()
+    for line, commit, key, payload in _run_records(path):
         if head_sha is not None and head_sha != commit:
-            other_attempts.add((str(run_id), str(attempt)))
+            other_attempts.add(tuple(map(str, key)))
             continue
         commits.add(commit)
         if len(commits) > 1:
             raise _error(path, line, "headSha", "the export mixes commit groups or rows without a commit. "
                          "Use --head-sha and the matching workflow YAML for one commit at a time.")
-        if payload.get("conclusion", "success") != "success":
-            raise _error(path, line, "conclusion", "include only complete successful attempts. Remove this entire attempt.")
-        url = _attempt_url(path, line, payload.get("url"), run_id, attempt)
-        attempts[key] = _Attempt(line, url, _read_jobs(path, line, payload.get("jobs")))
+        attempts[key] = _read_attempt(path, line, key, payload)
     if not attempts:
         if head_sha is not None:
             raise _error(path, 1, "headSha", f"no attempts match {head_sha}. Choose a commit SHA from the export.")
@@ -158,7 +168,7 @@ def _read_runs(path, head_sha=None):
     return attempts, other_attempts
 
 
-def _draft_needs(path, run_path, attempts):
+def _draft_needs(path, run_path, attempts, *, workflow_bytes=None):
     (run_id, _), first = next(iter(attempts.items()))
     rows = [
         {"id": job.id, "run_id": run_id, "name": name, "status": "completed", "conclusion": "success",
@@ -166,8 +176,8 @@ def _draft_needs(path, run_path, attempts):
         for name, job in first.jobs.items()
     ]
     try:
-        workflow = read_workflow_yaml(path.read_bytes())
-        plan, warnings = infer_draft_plan(workflow, {"jobs": rows, "total_count": len(rows)})
+        workflow = read_workflow_yaml(path.read_bytes() if workflow_bytes is None else workflow_bytes)
+        plan, warnings, limits = infer_workflow_topology(workflow, {"jobs": rows, "total_count": len(rows)})
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
     if warnings:
@@ -189,7 +199,7 @@ def _draft_needs(path, run_path, attempts):
             detail = ", ".join(differences)
             raise _error(run_path, record.line, "jobs", f"run {run_id} attempt {attempt}: {detail}. "
                          f"Export every job for the same workflow revision as {path}.")
-    return needs
+    return needs, limits
 
 
 def _read_cache(path, jobs, other_attempts):
@@ -207,10 +217,16 @@ def _read_cache(path, jobs, other_attempts):
                 raise _error(path, line, column, f"missing required header. Add {column} to the cache export.")
 
         for line, row in _export_rows(path, rows, header):
-            key = row["run_id"], row["run_attempt"], row["job_name"]
+            identifiers = []
             for column in ("run_id", "run_attempt"):
-                if _POSITIVE_INTEGER.fullmatch(row[column]) is None:
-                    raise _error(path, line, column, "enter a positive whole number without commas.")
+                value = row[column]
+                if _GROUPED_ID.fullmatch(value):
+                    value = value.replace(",", "")
+                if _POSITIVE_INTEGER.fullmatch(value) is None:
+                    raise _error(path, line, column, "enter a positive whole number. Quote any thousands-separated value "
+                                 'and use groups of three digits, as in "1,250".')
+                identifiers.append(value)
+            key = (*identifiers, row["job_name"])
             if key[:2] in other_attempts:
                 continue
             if key not in jobs:
@@ -226,7 +242,9 @@ def _read_cache(path, jobs, other_attempts):
 
 def prepare_runs(runs_path, workflow_path, cache_path, *, head_sha=None):
     attempts, other_attempts = _read_runs(runs_path, head_sha)
-    needs = _draft_needs(workflow_path, runs_path, attempts)
+    needs, limits = _draft_needs(workflow_path, runs_path, attempts)
+    if limits:
+        needs = {"needs": needs, "max_parallel": [{"limit": limit, "jobs": jobs} for limit, jobs in limits]}
     rows = [
         (str(run_id), str(attempt), name, job.start, job.finish, _seconds_cell(job.duration_ms), job.id, record.url)
         for (run_id, attempt), record in attempts.items()

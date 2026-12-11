@@ -159,3 +159,26 @@ def test_invalid_cap_preserves_previous_output(tmp_path, capsys, limits, message
     assert "--max-parallel" in error
     assert re.search(message, error, flags=re.IGNORECASE)
     assert output.read_bytes() == original
+
+
+def test_legacy_map_can_use_metadata_field_names_as_jobs(tmp_path):
+    needs = {"needs": [], "max_parallel": ["needs"], "Promote": ["max_parallel"]}
+    output, args = _comparison(tmp_path, needs, [[
+        ("needs", 0, 5), ("max_parallel", 5, 8), ("Promote", 13, 1),
+    ]])
+    assert main(args + ["--scenario", "Concept", "2", "needs", "--scenario", "Build", "2", "max_parallel"]) == 0
+    row, = _rows(output)
+    assert float(row["Modeled baseline (s)"]) == pytest.approx(14)
+    assert float(row["Scenario Build saving (s)"]) == pytest.approx(4)
+
+
+def test_invalid_saved_group_names_the_file_and_preserves_output(tmp_path, capsys):
+    definition = {"needs": {"Prepare": [], "Promote": ["Prepare"]},
+                  "max_parallel": [{"limit": 2, "jobs": ["Typo"]}]}
+    output, args = _comparison(tmp_path, definition, [[("Prepare", 0, 4), ("Promote", 4, 1)]])
+    output.write_bytes(b"previous comparison\n")
+    assert main(args + ["--scenario", "Build", "2", "Prepare", "--scenario", "Deploy", "2", "Promote"]) == 2
+    error = capsys.readouterr().err
+    assert "release-needs.json: max_parallel group 1" in error
+    assert "unknown or repeated job 'Typo'" in error
+    assert output.read_bytes() == b"previous comparison\n"

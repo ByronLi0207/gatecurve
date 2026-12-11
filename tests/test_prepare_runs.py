@@ -124,6 +124,21 @@ def test_prepare_runs_feeds_compare_runs_with_original_keys_and_times(monthly, t
     assert float(first["Scenario Shards gate time (s)"]) == pytest.approx(12 + 1250.25 + 6)
 
 
+@pytest.mark.parametrize("value", ["1", "${{ inputs.slots }}", "true"])
+def test_prepare_runs_writes_only_literal_integer_limits(monthly, value):
+    _, workflow, _, output, args, _ = monthly
+    text = workflow.read_text(encoding="utf-8").replace("      matrix:", f"      max-parallel: {value}\n      matrix:")
+    workflow.write_text(text, encoding="utf-8")
+    assert main(args) == 0
+    data = json.loads((output / "release-needs.json").read_text(encoding="utf-8"))
+    if value == "1":
+        assert data["max_parallel"] == [{"limit": 1, "jobs": ["Integration (1/2)", "Integration (2/2)"]}]
+        data = data["needs"]
+    else:
+        assert "max_parallel" not in data
+    assert data["Promote gate"] == ["Build image", "Integration (1/2)", "Integration (2/2)"]
+
+
 @pytest.mark.parametrize("cache_option", [False, True])
 def test_prepare_runs_omits_optional_columns_without_values(monthly, cache_option):
     runs, _, cache, output, args, records = monthly

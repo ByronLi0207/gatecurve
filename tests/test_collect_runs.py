@@ -2,7 +2,10 @@
 
 import csv
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 
 import pytest
 
@@ -166,3 +169,76 @@ def test_run_list_error_explains_how_to_export_one_object_per_line(exports, caps
     assert f"{listing}: line 1, column 1:" in (error := capsys.readouterr().err)
     assert "--jq '.[]'" in error
     assert not output.exists()
+
+
+@pytest.mark.skipif(not shutil.which("sh") or not shutil.which("jq"), reason="The download example uses sh and jq.")
+@pytest.mark.parametrize("mode", ["month", "capped"])
+def test_documented_gh_export_saves_exact_attempts_and_reports_failures(tmp_path, capsys, mode):
+    usage = (EXAMPLE.parents[1] / "docs" / "usage.md").read_text(encoding="utf-8")
+    section = usage.split("### Save a run list and every attempt with gh\n", 1)[1]
+    snippet = section.split("```sh\n", 1)[1].split("```", 1)[0].replace("repo=OWNER/REPO", "repo=fixture/release")
+    fake_gh = r"""
+gh() {
+  printf '%s\n' "$*" >> gh-calls.txt
+  case "$2" in
+    list)
+      if [ "$MODE" = capped ]; then
+        awk 'NR == 1 { for (i = 1; i <= 1000; i++) print }' "$FIXTURE/list.jsonl"
+      else
+        cat "$FIXTURE/list.jsonl"
+      fi
+      ;;
+    view)
+      printf '%s %s\n' "$3" "$7" >> attempts.txt
+      case "$3/$7" in
+        86001001/1)
+          printf '%s\n' '{"partial":true}'
+          printf '%s\n' 'Fetch failed.' >&2
+          return 1
+          ;;
+        86001003/1)
+          jq -c 'select(.databaseId == 86001003) | .jobs=[]' "$FIXTURE/list.jsonl"
+          ;;
+        *)
+          jq -c --arg id "$3" --arg attempt "$7" \
+            'select((.databaseId | tostring) == $id and (.attempt | tostring) == $attempt)' \
+            "$FIXTURE/details.jsonl"
+          ;;
+      esac
+      ;;
+    *) return 99 ;;
+  esac
+}
+"""
+    result = subprocess.run(
+        [shutil.which("sh"), "-c", fake_gh + snippet], cwd=tmp_path,
+        env={**os.environ, "FIXTURE": str(EXAMPLE), "MODE": mode}, capture_output=True, text=True,
+    )
+    calls = (tmp_path / "gh-calls.txt").read_text(encoding="utf-8").splitlines()
+    assert calls[0].startswith(
+        "run list --repo fixture/release --all --workflow release.yml --created 2026-11-01..2026-11-30 --limit 1000 "
+    )
+    assert result.returncode == 1
+    details = tmp_path / "details.jsonl"
+    if mode == "capped":
+        assert result.stderr == "List reached 1,000 runs. Use shorter date windows.\n"
+        assert len(calls) == 1
+        assert not details.exists()
+        return
+
+    assert (tmp_path / "attempts.txt").read_text(encoding="utf-8").splitlines() == [
+        "86001002 1", "86001003 1", "86001001 1", "86001001 2",
+    ]
+    assert result.stderr.splitlines() == ["Fetch failed.", "Could not export run 86001001, attempt 1."]
+    assert [(row["databaseId"], row["attempt"], row["conclusion"]) for row in _read(details)] == [
+        (86001002, 1, "success"), (86001003, 1, "failure"), (86001001, 2, "success"),
+    ]
+
+    assert main([
+        "collect-runs", str(tmp_path / "list.jsonl"), str(details), "--repository", "fixture/release",
+        "--workflow", "31001", "--from-date", "2026-11-01", "--through-date", "2026-11-30",
+        "--output", str(tmp_path / "collected.jsonl"),
+    ]) == 0
+    stdout = capsys.readouterr().out
+    assert "Collected 2 attempts across 2 commits. Excluded 2 attempts." in stdout
+    assert "Run 86001003, attempt 1: Workflow conclusion is 'failure'." in stdout

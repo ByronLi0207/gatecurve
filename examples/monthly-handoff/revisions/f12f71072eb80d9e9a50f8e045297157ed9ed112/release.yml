@@ -1,0 +1,49 @@
+# Synthetic workflow for a monthly container release example.
+name: Synthetic container release
+on: workflow_dispatch
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Prepare release inputs"
+  amd64:
+    name: Build container (amd64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build amd64 container"
+  arm64:
+    name: Build container (arm64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Build arm64 container"
+  verify:
+    name: Verify amd64
+    needs: amd64
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Verify amd64 container"
+  integration:
+    name: Integration (${{ matrix.shard }}/4)
+    needs: prepare
+    strategy:
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Run integration shard"
+  smoke:
+    name: Package smoke
+    needs: integration
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Test package"
+  promote:
+    name: Promote production
+    needs: [verify, arm64, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Check production promotion"

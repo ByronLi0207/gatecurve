@@ -180,7 +180,6 @@ gatecurve prepare-runs examples/limited-release/runs.jsonl \
 
 gatecurve compare-runs build/limited-release/jobs.csv \
   --needs build/limited-release/release-needs.json --finish-at "Promote gate" \
-  --max-parallel 2 "Integration (1/4)" "Integration (2/4)" "Integration (3/4)" "Integration (4/4)" \
   --scenario Cache 1.5 "Build image (amd64)" \
   --scenario Shards 1.25 "Integration (1/4)" "Integration (2/4)" "Integration (3/4)" "Integration (4/4)" \
   --cache-job "Build image (amd64)" --output build/limited-release/month.csv --format markdown
@@ -217,7 +216,9 @@ Median saving per attempt by recorded cache hit for Build image (amd64).
 
 The file message is `Saved run comparison: build/limited-release/month.csv`. The Excel-ready CSV keeps the run ID, attempt, link when present, and both scenarios' times in seconds. `Lower gate time` compares the two scenarios for that attempt. The Markdown summary goes to standard output and the file message goes to standard error.
 
-Use one `--max-parallel N JOB [JOB ...]` per limited matrix. Copy the cap from `strategy.max-parallel` in the workflow that ran. Include every member that shares its slots, including jobs the gate does not depend on. A job can belong to one group. The recorded timestamps set priority among ready jobs. The model leaves out runner shortages, queues shared with other attempts, and setup delays beyond the job durations. With the limit omitted, this example gives Cache a modeled P90 of 246.667 s against an unlimited baseline of 344 s.
+The prepared dependency file carries integer `strategy.max-parallel` limits and the job names that share each limit. The Markdown lists the limits used in the model. To supply your own limits, give one `--max-parallel N JOB [JOB ...]` per group. Explicit groups replace all limits from the prepared file. Supply your own groups when the workflow sets limits with expressions. Include every job that shares those slots, even if the gate does not depend on it. A job can belong to one group.
+
+The recorded timestamps set priority among ready jobs. The model leaves out runner shortages, queues shared with other attempts, and setup delays beyond the job durations. With a dependency file that has no limits and no explicit groups, this example gives Cache a modeled P90 of 246.667 s against an unlimited baseline of 344 s.
 
 ## Group saved release attempts by commit
 
@@ -253,18 +254,82 @@ gatecurve prepare-runs build/release-runs.jsonl \
 
 With `--head-sha`, cache records for other commit groups in the collected JSONL are skipped. Remove cache records for attempts excluded from the JSONL first.
 
-Optional download with an authenticated GitHub CLI. Replace `OWNER/REPO` and the workflow name, then save details for each `RUN_ID` and each attempt `N` from 1 through its listed `attempt`. Start with a new details file for each download. If the list reaches 1,000 rows, use shorter date windows and combine the lists.
+### Save a run list and every attempt with gh
+
+For an optional download, use authenticated `gh` and `jq` in a fresh directory. Set the repository, workflow file, and inclusive UTC dates.
 
 ```sh
-gh run list --repo OWNER/REPO --all --workflow release.yml --created '2026-11-01..2026-11-30' \
-  --limit 1000 --json databaseId,attempt,headSha,workflowDatabaseId,createdAt,status,conclusion,url \
-  --jq '.[]' > list.jsonl
-gh run view RUN_ID --repo OWNER/REPO --attempt N \
-  --json databaseId,attempt,headSha,workflowDatabaseId,status,conclusion,url,jobs \
-  --jq . >> details.jsonl
+(
+  set -eu
+  repo=OWNER/REPO
+  workflow=release.yml
+  from_date=2026-11-01
+  through_date=2026-11-30
+
+  gh run list --repo "$repo" --all --workflow "$workflow" \
+    --created "$from_date..$through_date" --limit 1000 \
+    --json databaseId,attempt,headSha,workflowDatabaseId,createdAt,status,conclusion,url \
+    --jq '.[]' > list.jsonl
+  if [ "$(wc -l < list.jsonl)" -ge 1000 ]; then
+    printf '%s\n' 'List reached 1,000 runs. Use shorter date windows.' >&2
+    exit 1
+  fi
+
+  runs=$(jq -r '[.databaseId, .attempt] | join(" ")' list.jsonl)
+  : > details.jsonl
+  failed=0
+  while IFS=' ' read -r run latest; do
+    [ -n "$run" ] || continue
+    n=1
+    while [ "$n" -le "$latest" ]; do
+      if detail=$(gh run view "$run" --repo "$repo" --attempt "$n" \
+        --json databaseId,attempt,headSha,workflowDatabaseId,status,conclusion,url,jobs --jq .) \
+        && [ -n "$detail" ]; then
+        printf '%s\n' "$detail" >> details.jsonl
+      else
+        printf 'Could not export run %s, attempt %s.\n' "$run" "$n" >&2
+        failed=1
+      fi
+      n=$((n + 1))
+    done
+  done <<EOF
+$runs
+EOF
+  [ "$failed" -eq 0 ]
+)
 ```
 
-[GitHub CLI run list](https://cli.github.com/manual/gh_run_list) and [run view](https://cli.github.com/manual/gh_run_view) document the export fields.
+The loop keeps the attempts it could download and reports each fetch failure with its run ID and attempt number. Any fetch failure gives the loop a nonzero exit status. A failed workflow attempt still belongs in the export. `collect-runs` reports which attempts it leaves out. If you split a window, use separate directories and combine the matching lists and details from non-overlapping windows. See the [GitHub CLI run list](https://cli.github.com/manual/gh_run_list) and [run view](https://cli.github.com/manual/gh_run_view) commands.
+
+## Compare a month across commits
+
+Use saved successful, complete attempts such as the output of `collect-runs`. Keep the `collect-runs` summary for the selection window and exclusions. The comparison reads only the attempts in the collected JSONL. Remove cache rows for excluded attempts. To get local exports from GitHub, see the [optional `gh` loop](#save-a-run-list-and-every-attempt-with-gh).
+
+Save the workflow that ran for each `headSha` at `revisions/<full-sha>/release.yml`. When the workflow ran from that commit, `git show "${sha}:.github/workflows/release.yml"` prints the YAML from a local checkout that has the commit. The command groups byte-for-byte matches and compares the scenarios within each group. A change to the workflow file starts a separate group.
+
+The [saved attempts](../examples/monthly-handoff/runs.jsonl), workflow revisions, and [cache records](../examples/monthly-handoff/cache.csv) are synthetic. Two commits used the same two-slot workflow. A third used a four-slot workflow. Install the Actions extra as shown above and run from the checkout root.
+
+```sh
+gatecurve compare-monthly examples/monthly-handoff/runs.jsonl \
+  --workflows examples/monthly-handoff/revisions --workflow-file release.yml \
+  --finish-at "Promote production" \
+  --scenario Cache 1.5 "Build container (amd64)" \
+  --scenario Shards 1.25 "Integration (1/4)" "Integration (2/4)" "Integration (3/4)" "Integration (4/4)" \
+  --cache examples/monthly-handoff/cache.csv --cache-job "Build container (amd64)" \
+  --output build/monthly-handoff/month.csv --format markdown
+```
+
+The Markdown starts with these lines.
+
+```text
+Lowest modeled P90 by workflow group for Promote production: Cache in 1, Shards in 1.
+
+Compared 6 attempts across 3 commits and 2 workflow groups. Job times span 2026-11-03T14:30:00Z to 2026-11-28T14:35:31Z.
+```
+
+The four-slot group reports a Cache P90 of 230.333 seconds. The two-slot group reports a Shards P90 of 232 seconds. Each group's table also gives the observed and baseline P90, the P90 drop, and the number of attempts with no saving. The file message is `Saved monthly comparison: build/monthly-handoff/month.csv`. It goes to standard error in Markdown mode. The default text summary prints the conclusion, then the file message.
+
+Paste the grouped Markdown summary into a ticket and attach the CSV. The CSV keeps the original commit SHA, run ID, attempt and link for each row. Import long IDs as text in Excel to keep all digits.
 
 ## Replay archived CI runs
 

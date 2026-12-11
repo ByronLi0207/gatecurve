@@ -1,0 +1,221 @@
+"""Exercise grouped release comparisons using only local Actions exports."""
+
+import csv
+import json
+from datetime import datetime, timedelta, timezone
+from hashlib import sha1, sha256
+from math import ceil
+from pathlib import Path, PureWindowsPath
+
+import pytest
+
+from gatecurve.cli import main
+from gatecurve.monthly_runs import compare_monthly
+
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "monthly-handoff"
+BUILD = "Build container (amd64)"
+GATE = "Promote production"
+SHARDS = [f"Integration ({index}/4)" for index in range(1, 5)]
+OPT_CACHE = "Scenario Cache gate time (s)"
+OPT_SHARDS = "Scenario Shards gate time (s)"
+SAVING = "Scenario Cache saving (s)"
+BASELINE = "Modeled baseline (s)"
+OBSERVED = "Observed gate time (s)"
+
+
+def _arguments(runs, revisions, output):
+    return [
+        "compare-monthly", str(runs), "--workflows", str(revisions), "--workflow-file", "release.yml",
+        "--finish-at", GATE, "--scenario", "Cache", "1.5", BUILD, "--scenario", "Shards", "1.25", *SHARDS,
+        "--output", str(output),
+    ]
+
+
+def _read_runs(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+
+
+def _write_runs(path, records):
+    path.write_text("\n\n".join(map(json.dumps, records)) + "\n", encoding="utf-8-sig")
+
+
+def _read_report(path):
+    assert path.read_bytes().startswith(b"\xef\xbb\xbf")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def _p90(rows, column):
+    values = sorted(float(row[column]) for row in rows)
+    return values[ceil(0.9 * len(rows)) - 1]
+
+
+def test_monthly_example_keeps_original_attempts_and_both_workflow_groups(tmp_path, capsys):
+    output = tmp_path / "month.csv"
+    revisions = EXAMPLE / "revisions"
+    args = _arguments(EXAMPLE / "runs.jsonl", revisions, output)
+    assert main([*args, "--cache", str(EXAMPLE / "cache.csv"), "--cache-job", BUILD, "--format", "markdown"]) == 0
+    stdout, stderr = capsys.readouterr()
+    assert stdout.splitlines()[0] == (
+        "Lowest modeled P90 by workflow group for Promote production: Cache in 1, Shards in 1."
+    )
+    assert "Compared 6 attempts across 3 commits and 2 workflow groups." in stdout
+    assert "At most 2 in parallel" in stdout and "At most 4 in parallel" in stdout
+    assert Path(stderr.strip().removeprefix("Saved monthly comparison: ")) == output
+    assert list(tmp_path.iterdir()) == [output]
+
+    original = {(str(row["databaseId"]), str(row["attempt"])): row for row in _read_runs(EXAMPLE / "runs.jsonl")}
+    runs = _read_report(output)
+    assert list(runs[0]) == [
+        "Workflow group", "Commit SHA", "Run ID", "Run attempt", "Run URL", "Cache hit", OBSERVED, BASELINE,
+        OPT_CACHE, SAVING, OPT_SHARDS, "Scenario Shards saving (s)",
+    ]
+    assert {(row["Run ID"], row["Run attempt"]) for row in runs} == set(original)
+    two_slots, four_slots = [], []
+    for row in runs:
+        key = row["Run ID"], row["Run attempt"]
+        assert row["Commit SHA"] == original[key]["headSha"]
+        assert row["Run URL"] == original[key]["url"] + f"/attempts/{key[1]}"
+        yaml = (revisions / row["Commit SHA"] / "release.yml").read_bytes()
+        assert sha256(yaml).hexdigest() in stdout
+        (two_slots if b"max-parallel: 2" in yaml else four_slots).append(row)
+    assert {row["Cache hit"] for row in runs} == {"Yes", "No", "Unknown"}
+    two_group = {row["Workflow group"] for row in two_slots}
+    four_group = {row["Workflow group"] for row in four_slots}
+    assert len(two_group) == len(four_group) == 1 and two_group != four_group
+
+    # Under two slots the slowest shard pair takes 204 s. The 25 s prepare,
+    # 20 s smoke, and 12 s gate make the baseline 261 s. Faster shards leave
+    # the 175 s amd64 build and 20 s verification as the slowest projection.
+    assert _p90(two_slots, BASELINE) == 204 + 25 + 20 + 12
+    assert _p90(two_slots, OPT_SHARDS) == 175 + 20 + 25 + 12
+    # Under four slots the 260 s amd64 build determines both P90s.
+    assert _p90(four_slots, BASELINE) == 260 + 20 + 25 + 12
+    assert _p90(four_slots, OPT_CACHE) == pytest.approx(260 / 1.5 + 20 + 25 + 12, abs=1e-6)
+
+    assert main([*args, "--max-parallel", "2", *SHARDS]) == 0
+    text, stderr = capsys.readouterr()
+    assert not stderr
+    assert Path(text.splitlines()[1].removeprefix("Saved monthly comparison: ")) == output
+    assert text.count("At most 2 in parallel") == 2
+    assert "At most 4 in parallel" not in text
+
+
+def test_monthly_matches_exact_bytes_even_when_dependencies_are_identical(tmp_path, capsys):
+    first, second, *_ = _read_runs(EXAMPLE / "runs.jsonl")
+    original = EXAMPLE / "revisions" / first["headSha"] / "release.yml"
+    for attempt in (first, second):
+        attempt.pop("url")
+        path = tmp_path / "revisions" / attempt["headSha"] / original.name
+        path.parent.mkdir(parents=True)
+        path.write_bytes(original.read_bytes() + (b"\n# Revision comment.\n" if attempt is second else b""))
+    first["headSha"] = first["headSha"].upper()
+    first["jobs"][0]["startedAt"] = "11/03/2026 14:30:00"
+    runs = tmp_path / "runs.jsonl"
+    output = tmp_path / "month.csv"
+    cache = tmp_path / "cache.csv"
+    cache.write_text(" Run ID , Run Attempt , JOB NAME , Cache Hit\n\n", encoding="utf-8-sig")
+    _write_runs(runs, [first, second])
+    assert main([*_arguments(runs, tmp_path / "revisions", output), "--cache", str(cache), "--cache-job", BUILD]) == 0
+    stdout = capsys.readouterr().out
+    assert "2 workflow groups" in stdout
+    rows = _read_report(output)
+    assert len({row["Workflow group"] for row in rows}) == 2
+    assert {"Run URL", "Cache hit"}.isdisjoint(rows[0])
+    assert {row["Commit SHA"] for row in rows} == {first["headSha"], second["headSha"]}
+    assert {row[OBSERVED] for row in rows} == {"253", "259"}
+
+
+@pytest.mark.parametrize(("changes", "error_column", "fix"), [
+    ({"headSha": None}, "headSha", "Export headSha with gh."),
+    ({"headSha": "a" * 40}, "headSha", "Save this commit's YAML there."),
+    ({"status": "in_progress"}, "status", "re-export this attempt after it finishes."),
+    ({"workflowDatabaseId": 9}, "workflowDatabaseId", "Collect runs for one workflow."),
+])
+def test_monthly_errors_name_the_export_line_column_and_fix(tmp_path, capsys, changes, error_column, fix):
+    first, second, *_ = _read_runs(EXAMPLE / "runs.jsonl")
+    runs = tmp_path / "runs.jsonl"
+    output = tmp_path / "month.csv"
+    _write_runs(runs, [first, {**second, **changes}])
+    assert main(_arguments(runs, EXAMPLE / "revisions", output)) == 2
+    stderr = capsys.readouterr().err
+    assert f"{runs}: line 3, column {error_column!r}" in stderr and fix in stderr
+    assert not output.exists()
+
+
+def test_monthly_workflow_paths_must_stay_under_the_commit(tmp_path):
+    for filename in (Path("../release.yml"), PureWindowsPath(r"\release.yml"), PureWindowsPath("C:release.yml")):
+        with pytest.raises(ValueError, match="relative path inside each commit directory"):
+            compare_monthly(tmp_path / "runs.jsonl", tmp_path, filename, GATE, (), None, None)
+
+
+def _release(run_id, index, attempt, sha, status, jobs):
+    start = datetime(2026, 11, 1, 10, tzinfo=timezone.utc) + timedelta(hours=21 * index, minutes=20 * (attempt - 1))
+    timestamps = [(start + timedelta(seconds=when), start + timedelta(seconds=when + duration))
+                  for when, duration in jobs]
+    return {
+        "databaseId": run_id, "attempt": attempt, "headSha": sha, "workflowDatabaseId": 820441,
+        "url": f"https://example.invalid/fixture/container-release/actions/runs/{run_id}/attempts/{attempt}",
+        "status": "completed", "conclusion": status, "createdAt": start.isoformat(),
+        "jobs": [
+            {
+                "databaseId": 1000 * run_id + attempt * 100 + number, "name": name, "status": "completed",
+                "conclusion": status if name == GATE else "success",
+                "startedAt": begin.isoformat(), "completedAt": end.isoformat(),
+            }
+            for number, (name, (begin, end)) in enumerate(
+                zip(["Prepare", BUILD, "Build container (arm64)", "Verify amd64", *SHARDS, "Package smoke", GATE],
+                    timestamps), 1
+            )
+        ],
+    }
+
+
+def test_monthly_release_review_with_32_commits_and_four_reruns(tmp_path, capsys):
+    listing, details, selected, output = (tmp_path / name for name in ("list.jsonl", "details.jsonl", "selected.jsonl", "month.csv"))
+    revisions = tmp_path / "revisions"
+    first = _read_runs(EXAMPLE / "runs.jsonl")[0]
+    workflow = (EXAMPLE / "revisions" / first["headSha"] / "release.yml").read_bytes()
+    listed, exported = [], []
+    for index in range(32):
+        commit = sha1(f"synthetic-container-release-{index}".encode()).hexdigest()
+        path = revisions / commit / "release.yml"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(workflow)
+        amd = 170 if index < 21 else 340 + 3 * (index - 21)
+        jobs = [(0, 25), (30, amd), (32, 110), (35 + amd, 20),
+                (28, 110), (29, 100), (133, 90), (144, 80),
+                (227, 20), (4 + max(55 + amd, 247), 12)]
+        run_id = 816360100000 + index
+        rerun = index % 8 == 0
+        if rerun:
+            exported.append(_release(run_id, index, 1, commit, "failure", jobs))
+        success = _release(run_id, index, 2 if rerun else 1, commit, "success", jobs)
+        exported.append(success)
+        listed.append({key: value for key, value in success.items() if key != "jobs"})
+        if rerun:
+            listed[-1]["createdAt"] = exported[-2]["createdAt"]
+    _write_runs(listing, listed)
+    _write_runs(details, exported)
+    assert len(exported) == 36 and sum(len(row["jobs"]) for row in exported) == 360
+
+    assert main([
+        "collect-runs", str(listing), str(details), "--repository", "fixture/container-release",
+        "--workflow", "820441", "--from-date", "11/01/2026", "--through-date", "2026-11-30", "--output", str(selected),
+    ]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "Collected 32 attempts across 32 commits. Excluded 4 attempts."
+    assert main([*_arguments(selected, revisions, output), "--format", "markdown"]) == 0
+    stdout, _ = capsys.readouterr()
+    assert "Compared 32 attempts across 32 commits and 1 workflow group." in stdout
+    assert "Lowest modeled P90 for Promote production is 297.667 s with Cache (down 120.333 s)." in stdout
+    rows = _read_report(output)
+    assert len(rows) == 32 and len({row["Commit SHA"] for row in rows}) == 32
+    assert sum(row["Run attempt"] == "2" for row in rows) == 4
+    # Nearest rank is 29 of 32. The four shards take 190 s across two lanes.
+    # The 29th attempt instead follows the amd64 → verify branch at 361 s + 20 s.
+    # Add the 25 s preparation and 12 s gate, plus 14 s observed waits.
+    assert _p90(rows, BASELINE) == _p90(rows, OPT_SHARDS) == 361 + 20 + 25 + 12
+    assert _p90(rows, OBSERVED) == 361 + 20 + 25 + 12 + 14
+    assert _p90(rows, OPT_CACHE) == pytest.approx(361 / 1.5 + 20 + 25 + 12, abs=1e-6)
+    assert sum(float(row[SAVING]) == 0 for row in rows) == 21
