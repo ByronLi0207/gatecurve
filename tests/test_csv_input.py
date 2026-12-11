@@ -105,6 +105,20 @@ def test_analyze_locates_non_utf8_in_the_csv_export(tmp_path, capsys):
     assert "Save the file as UTF-8 CSV" in error
 
 
+def test_analyze_identifies_the_job_with_an_unknown_csv_dependency(tmp_path, capsys):
+    path = tmp_path / "timings.csv"
+    path.write_text(HEADER + "build,1,,false\nrelease,10,build;zz,true\n", encoding="utf-8")
+
+    assert main(["analyze", str(path), "--output-dir", str(tmp_path / "analysis")]) == 2
+
+    error = capsys.readouterr().err
+    assert f"{path.name}: line 3, column 'needs'" in error
+    assert "job 'release' lists unknown job ID 'zz'" in error
+    assert "Replace it with an existing ID" in error
+    assert "add a job row with ID 'zz'" in error
+    assert "remove it from 'needs'" in error
+
+
 @pytest.mark.parametrize("dependency", ["build", "test"])
 def test_analyze_locates_a_csv_dependency_cycle(dependency, tmp_path, capsys):
     path = tmp_path / "timings.csv"

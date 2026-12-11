@@ -139,7 +139,11 @@ def read_workflow_csv(path: Path) -> Workflow:
     for job in jobs:
         for need in job.needs:
             if need not in lines_by_id:
-                raise _error(path, lines_by_id[job.id], "needs", f"unknown job ID {need!r}")
+                raise _error(
+                    path, lines_by_id[job.id], "needs",
+                    f"job {job.id!r} lists unknown job ID {need!r}. Replace it with an existing ID, "
+                    f"add a job row with ID {need!r}, or remove it from 'needs'.",
+                )
     try:
         return Workflow(tuple(jobs))
     except _DependencyCycle as exc:
