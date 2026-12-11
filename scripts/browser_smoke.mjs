@@ -6,8 +6,6 @@ const [demoPath, halfSwitchPath, sevenRegimesPath, nearCapPath, largeMultiPath, 
 if (!demoPath) {
   throw new Error("Usage: node scripts/browser_smoke.mjs DEMO [HALF_SWITCH [SEVEN_REGIMES [NEAR_CAP [LARGE_MULTI [DENSE_SWITCHES]]]]]");
 }
-// The optional precision fixture has two consecutive 1 ms targeted jobs
-// in parallel with one 1 ms fixed job.
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(resolve(modulePath)).href : "playwright");
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });

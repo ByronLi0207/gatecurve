@@ -390,7 +390,8 @@ def test_archived_actions_example_round_trips(tmp_path):
     ).read_bytes()
 
 
-def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failed_file", ["report.html", "current.json"])
+def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch, failed_file):
     from gatecurve import cli
 
     assert cli.main(["demo", "--output-dir", str(tmp_path), "--details"]) == 0
@@ -402,14 +403,16 @@ def test_failed_publication_preserves_previous_generation(tmp_path, monkeypatch)
     replace = cli.os.replace
     failed_once = False
 
-    def fail_report_once(source, destination):
+    def fail_once(source, destination):
         nonlocal failed_once
-        if Path(destination) == tmp_path / "report.html" and not failed_once:
+        if Path(destination) == tmp_path / failed_file and not failed_once:
+            if failed_file == "current.json":
+                assert (tmp_path / "report.html").read_bytes() != previous["report.html"]
             failed_once = True
-            raise OSError("simulated failure publishing the report")
+            raise OSError(f"simulated failure publishing {failed_file}")
         return replace(source, destination)
 
-    monkeypatch.setattr(cli.os, "replace", fail_report_once)
+    monkeypatch.setattr(cli.os, "replace", fail_once)
     assert cli.main(["analyze", str(workflow), "--output-dir", str(tmp_path), "--details"]) == 2
     assert failed_once
     assert {name: (tmp_path / name).read_bytes() for name in filenames} == previous
@@ -481,29 +484,6 @@ def test_snapshot_reader_pins_a_matching_pair_during_publication(tmp_path, monke
     assert len(list(new.parent.iterdir())) == 2
 
 
-def test_failed_pointer_replacement_preserves_last_publication(tmp_path, monkeypatch):
-    from gatecurve import cli
-
-    output = tmp_path / "output"
-    assert cli.main(["demo", "--output-dir", str(output), "--details"]) == 0
-    names = ("current.json", "report.html")
-    previous = {name: (output / name).read_bytes() for name in names}
-    plan = tmp_path / "updated.json"
-    plan.write_text('{"jobs":[{"id":"new-gate","duration_ms":7000}]}')
-
-    replace = cli.os.replace
-
-    def fail_pointer(source, destination):
-        if Path(destination) == output / "current.json":
-            assert (output / "report.html").read_bytes() != previous["report.html"]
-            raise OSError("simulated failure publishing the current pointer")
-        return replace(source, destination)
-
-    monkeypatch.setattr(cli.os, "replace", fail_pointer)
-    assert cli.main(["analyze", str(plan), "--output-dir", str(output), "--details"]) == 2
-    assert {name: (output / name).read_bytes() for name in names} == previous
-
-
 def test_publish_preserves_an_unrelated_current_json(tmp_path):
     current = tmp_path / "current.json"
     current.write_text('{"project":"other tool"}')
@@ -548,6 +528,7 @@ def test_verify_output_directory_uses_the_current_generation(tmp_path):
     assert _current_snapshot(output) == previous
     stale = run("verify", "--output-dir", output, "--check-report")
     assert stale.returncode == 2 and "differs from the last report saved with --details" in stale.stderr
+    assert str(output / "report.html") in stale.stderr
 
     result = run("analyze", plan, "--output-dir", output, "--details")
     assert result.returncode == 0, result.stderr
@@ -937,18 +918,6 @@ def test_report_check_detects_modified_snapshot_html(tmp_path):
     assert run("verify", "--output-dir", output).returncode == 0
     changed = run("verify", "--output-dir", output, "--check-report")
     assert changed.returncode == 2 and "generation digest" in changed.stderr
-
-
-def test_report_check_detects_changes_to_the_printed_report(tmp_path):
-    output = tmp_path / "demo"
-    rendered = run("demo", "--output-dir", output, "--details")
-    assert rendered.returncode == 0, rendered.stderr
-    report = output / "report.html"
-    assert f"Open report: {report}" in rendered.stdout
-    assert run("verify", "--output-dir", output, "--check-report").returncode == 0
-    report.write_bytes(report.read_bytes() + b"<!-- changed -->")
-    changed = run("verify", "--output-dir", output, "--check-report")
-    assert changed.returncode == 2 and str(report) in changed.stderr
 
 
 def test_draft_reads_literal_workflow_for_archived_dependencies(tmp_path):

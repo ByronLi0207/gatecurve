@@ -12,7 +12,7 @@ from .actions_capture import read_workflow_yaml
 from .actions_topology import infer_draft_plan
 from .compare_runs import _POSITIVE_INTEGER, _seconds_cell, _timestamp, _utc
 from .core import _MAX_DURATION_MS
-from .csv_input import _check_encoding, _error, _rows
+from .csv_input import _check_encoding, _error, _export_rows, _rows
 
 
 _JOB_COLUMNS = ("run_id", "run_attempt", "job_name", "started_at_utc", "completed_at_utc", "wall_seconds", "job_id")
@@ -176,15 +176,7 @@ def _read_cache(path, jobs):
             if column not in header:
                 raise _error(path, line, column, f"missing required header. Add {column} to the cache export.")
 
-        for line, cells in rows:
-            if not any(cells):
-                continue
-            _check_encoding(path, line, cells, header)
-            if len(cells) < len(header):
-                raise _error(path, line, header[len(cells)], "missing field. Include a field for each header.")
-            if len(cells) > len(header):
-                raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
-            row = dict(zip(header, cells))
+        for line, row in _export_rows(path, rows, header):
             key = row["run_id"], row["run_attempt"], row["job_name"]
             for column in ("run_id", "run_attempt"):
                 if _POSITIVE_INTEGER.fullmatch(row[column]) is None:

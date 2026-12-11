@@ -148,7 +148,7 @@ def _finish_at_workflow(workflow: Workflow, job_id: str, source: Path) -> Workfl
 
 
 def _summary_lines(
-    workflow, segments, *, provenance=None, report_path=None, markdown=False, details=False,
+    workflow, segments, *, report_path, provenance=None, markdown=False, details=False,
     factor=None, finish_at=None,
 ):
     """Describe the curve in words: the time now, each switch of bottleneck, and the floor."""
@@ -206,14 +206,14 @@ def _summary_lines(
         if markdown:
             lines.append("")
         lines.append(f"Observed job span: {duration(provenance['observed_span_ms'])} (first job start to last job finish).")
-    if report_path is not None and not markdown:
+    if not markdown:
         lines.append(f"Open report: {report_path}")
     lines.append("")
     lines.append(f"Target jobs: {', '.join(targets) if targets else 'none'}")
     if not details and (factor is not None or finish_at is not None):
         return lines
 
-    switches = [(upper.lo, upper, lower) for lower, upper in zip(segments, segments[1:]) if upper.lo > 0]
+    switches = [(upper.lo, upper, lower) for lower, upper in zip(segments, segments[1:])]
     if switches:
         switches.reverse()
         rows = [

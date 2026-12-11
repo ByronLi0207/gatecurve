@@ -43,6 +43,18 @@ def _check_encoding(path, line, cells, header=()):
             raise _error(path, line, column, "invalid UTF-8. Save the file as UTF-8 CSV.")
 
 
+def _export_rows(path, rows, header):
+    for line, cells in rows:
+        if not any(cells):
+            continue
+        _check_encoding(path, line, cells, header)
+        if len(cells) < len(header):
+            raise _error(path, line, header[len(cells)], "missing field. Include a field for each header.")
+        if len(cells) > len(header):
+            raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
+        yield line, dict(zip(header, cells))
+
+
 def _milliseconds(seconds):
     if not seconds:
         raise ValueError("missing duration. Enter nonnegative seconds, for example 1.250.")

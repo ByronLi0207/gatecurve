@@ -43,21 +43,12 @@ TESTS = row(
 )
 
 
-def test_import_joins_exact_names_to_declared_ids_and_keeps_dependencies():
-    actual = import_actions(PLAN, {"total_count": 2, "jobs": [TESTS, LINT]})
-
-    assert actual == Workflow(
-        (Job("lint", 3, (), True), Job("tests", 1900, ("lint",), False))
-    )
-
-
-def test_import_accepts_all_pages_in_either_order():
-    pages = [
-        {"total_count": 2, "jobs": [TESTS]},
-        {"total_count": 2, "jobs": [LINT]},
-    ]
-
-    assert import_actions(PLAN, pages) == Workflow(
+@pytest.mark.parametrize("payload", [
+    pytest.param({"total_count": 2, "jobs": [TESTS, LINT]}, id="single-page"),
+    pytest.param([{"total_count": 2, "jobs": [TESTS]}, {"total_count": 2, "jobs": [LINT]}], id="split-pages"),
+])
+def test_import_joins_exact_names_to_declared_ids_and_keeps_dependencies(payload):
+    assert import_actions(PLAN, payload) == Workflow(
         (Job("lint", 3, (), True), Job("tests", 1900, ("lint",), False))
     )
 

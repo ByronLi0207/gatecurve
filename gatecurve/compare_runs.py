@@ -10,7 +10,7 @@ from io import StringIO
 from statistics import median
 
 from .core import Job, Workflow, _DependencyCycle, _scalar_makespan
-from .csv_input import _check_encoding, _error, _milliseconds, _rows
+from .csv_input import _check_encoding, _error, _export_rows, _milliseconds, _rows
 from .formats import read_json
 from .report import format_seconds
 
@@ -130,15 +130,7 @@ def _read_attempts(path, job_ids, cache_job):
             if column not in header:
                 raise _error(path, header_line, column, f"missing required header. Add {column} to the export.")
 
-        for line, cells in rows:
-            if not any(cells):
-                continue
-            _check_encoding(path, line, cells, header)
-            if len(cells) < len(header):
-                raise _error(path, line, header[len(cells)], "missing field. Include a field for each header.")
-            if len(cells) > len(header):
-                raise _error(path, line, len(header) + 1, "unexpected field. Quote values containing commas.")
-            row = dict(zip(header, cells))
+        for line, row in _export_rows(path, rows, header):
             key = (row["run_id"], row["run_attempt"])
             for column, value in zip(("run_id", "run_attempt"), key):
                 if _POSITIVE_INTEGER.fullmatch(value) is None:
