@@ -30,7 +30,9 @@ python -m gatecurve draft-actions-plan build/actions-capture/capture.json \
 
 ## Import and verify
 
-Each plan row must match one successful archived job by exact, unique display name. The importer checks that every archived job is present and that each declared prerequisite finishes before or when its dependent starts. Use an envelope if only some rows include `run_attempt`. For rows without that field, the envelope's attempt number is the caller's declaration.
+Each plan row must match one successful archived job by exact, unique display name. The importer checks that every archived job is present and that each declared prerequisite finishes before or when its dependent starts.
+
+If only some job rows include `run_attempt`, use the JSON layout that `capture-actions-plan` writes to `capture.json`. In the JSON object, set `run_id` and `run_attempt` and put the job pages in the `pages` array. The importer uses that attempt number for rows that omit it.
 
 ```sh
 gatecurve import-actions build/actions-capture/plan.json build/actions-capture/capture.json \

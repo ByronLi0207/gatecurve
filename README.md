@@ -52,6 +52,10 @@ The HTML report opens at 2× speedup, with a modeled time of 300 seconds. Select
 
 <img src="docs/quickstart-report.png" alt="The four-job report at its 450-second baseline, limited by build, test, and deploy." width="680">
 
+## A real run
+
+[The Black example](examples/real-actions/README.md) shows a 291-second modeled baseline and a 295-second observed span. Making the Windows ARM test about 1.54 times faster cuts the modeled time to 193 seconds. The other Windows test then sets the finish time.
+
 ## More commands
 
 After [installing with pip](#install), run the demo anywhere. Run the other commands from the root of a clone.
@@ -79,7 +83,5 @@ See the [model assumptions and input limits](docs/usage.md#model-assumptions).
 From a checkout with the test dependencies installed, run `python -m pytest -q`. See [test setup](docs/usage.md#set-up-and-run-the-tests).
 
 MIT license.
-
-[The Black example](examples/real-actions/README.md) shows a 291-second modeled baseline and a 295-second observed span. Making the Windows ARM test about 1.54 times faster cuts the modeled time to 193 seconds. The other Windows test then sets the finish time.
 
 Developed with AI coding assistants under the author's direction.

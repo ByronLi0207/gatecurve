@@ -46,11 +46,11 @@ Target jobs: `build-linux`
 Beyond that the target jobs no longer matter: the pipeline stays at 612.5 s.
 ```
 
-Paste the Markdown into a pull request or ticket. Switch ratios marked "about" are rounded. Open `out/report.html` to explore the result.
+Paste the Markdown into a pull request or ticket. A switch ratio is the speedup at which two job chains tie and a different chain starts to set the finish time. Ratios marked "about" are rounded. Add `--details` to print exact ratios. Open `out/report.html` to explore the result.
 
 ## Estimate a speedup at a release gate
 
-Use `--speedup X` with a decimal or ratio of at least 1 for all jobs marked as targets. Add `--details` to print exact switch ratios and save the calculation. To set `--speedup` to an exact switch, copy the ratio without the trailing `x`. The HTML report opens at that factor. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON.
+Use `--speedup X` with a decimal or ratio of at least 1 for all jobs marked as targets. Add `--details` to save the calculation. To set `--speedup` to an exact switch, copy the ratio from the `--details` output without the trailing `x`. The HTML report opens at that factor. Use `--finish-at JOB` with the exact job ID to model only that job and its prerequisites. Both options work with CSV and JSON.
 
 The [synthetic release workflow](../examples/release-gate.csv) is in the repository checkout. If you only installed the package, clone the repository first.
 
