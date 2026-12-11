@@ -338,6 +338,7 @@ Paste the grouped Markdown summary into a ticket and attach the CSV. The CSV kee
 - [Reproduce the Black run offline](../examples/real-actions/README.md#reproduce-offline).
 - [Analyze a pytest-bdd release](case-pytest-bdd.md#analyze-the-release).
 - Another worked case: [analyze a GitLab pipeline for Postorius](case-postorius-gitlab.md#analyze-the-pipeline).
+- A third worked case: [analyze a Woodpecker CI pipeline for Codeberg Pages](case-pages-server-woodpecker.md#analyze-the-pipeline).
 
 ## Input format
 
